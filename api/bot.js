@@ -74,6 +74,38 @@ async function handler(req) {
     return J({ ok: true, now: Date.now(), signals: l.filter((s) => s.t > since).reverse().slice(0, 20), updates: l.slice(0, 20).map((s) => ({ id: s.id, status: s.status })) });
   }
 
+  /* 3b. a new version is announced to every phone ONCE: the first approved person who opens the new version triggers it.
+     The server checks that the site really serves that version, so nobody can fake or repeat an announcement. */
+  if (action === "release") {
+    const v = String(b.v || "").slice(0, 20);
+    if (!/^v\d{1,6}$/.test(v)) return J({ ok: false, reason: "bad" }, 400);
+    const last = await st.get("release", { type: "json" });
+    if (last && last.v === v) return J({ ok: true, dup: true });
+    let live = "";
+    try {
+      const r = await fetch(new URL("/", req.url).origin + "/?_=" + Date.now(), { headers: { "cache-control": "no-cache" } });
+      const m = (await r.text()).match(/name="app-version" content="([^"]+)"/); live = m ? m[1] : "";
+    } catch (e) {}
+    if (live !== v) return J({ ok: true, wait: true });                    /* the new version is not live yet: try again later */
+    await st.setJSON("release", { v, t: Date.now() });                      /* remembered before sending, so it goes out once only */
+    await vapid();
+    const payload = JSON.stringify({ id: "U" + v, kind: "update", title: "Hello Trader, TEZMO_PRO here!", body: "New update is ready. It's time to print some penny" });
+    const { blobs } = await st.list({ prefix: "act:" });
+    let pushed = 0, failed = 0;
+    for (let i = 0; i < blobs.length; i += 25) {
+      await Promise.all(blobs.slice(i, i + 25).map(async (x) => {
+        const r = await st.get(x.key, { type: "json" }); if (!r || !r.subs || !r.subs.length) return;
+        const keep = [];
+        for (const sub of r.subs) {
+          try { await webpush.sendNotification(sub, payload, { TTL: 86400, urgency: "normal", topic: ("upd" + v).slice(0, 32) }); pushed++; keep.push(sub); }
+          catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) continue; failed++; keep.push(sub); }
+        }
+        if (keep.length !== r.subs.length) { r.subs = keep; await st.setJSON(x.key, r); }
+      }));
+    }
+    return J({ ok: true, announced: v, pushed, failed });
+  }
+
   /* 4. only the owner publishes */
   if (action === "stats") { if (!isAdmin) return J({ ok: false, reason: "forbidden" }, 403); const { blobs } = await st.list({ prefix: "act:" }); return J({ ok: true, active: blobs.length, signals: (await list()).length }); }
   if (action === "status") {
