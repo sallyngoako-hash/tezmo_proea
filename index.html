@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="v69"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
+<html lang="en"><head><meta name="app-version" content="v70"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TEZMO PRO EA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TEZMO PRO EA">
@@ -1671,7 +1671,10 @@ const BOT=(function(){
   box.append(k,sv,on,msg)}
  function init(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&isOn())sync()});
-  if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='signal')sync()});
+  if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='signal')sync();if(e.data&&e.data.type==='update'){try{verCheck(true)}catch(x){}}});
+ /* tell the server which version this phone runs; the server announces a new version to every phone once */
+ async function relCheck(){try{if(!window.__acc||!ls('ifx_acc_email')||!ls('ifx_dev')||typeof APP_VERSION==='undefined')return;if(ls('ifx_rel')===APP_VERSION)return;const j=await call('release',{v:APP_VERSION});if(j&&j.ok&&!j.wait)ls('ifx_rel',APP_VERSION)}catch(e){}}
+ setTimeout(relCheck,9000);setTimeout(relCheck,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(relCheck,3000)});
   const o=J(K.last,null);if(isOn()&&o){lastRec=o;isLatest=true}
   render();
   let n=0;const t=setInterval(async()=>{n++;if(window.__acc){clearInterval(t);
@@ -3768,7 +3771,7 @@ async function accCheck(manual){
  catch(e){const t=+ls('ifx_accok')||0;if(t&&Date.now()-t<72*36e5){window.__acc=true;gHide();return true}
   if(manual)gShow('Could not reach the server. Check your internet and try again.');return false}}
 if($('nks'))$('nks').onclick=()=>{const k=$('nk').value.trim(),m=$('nkm');if(k.length<20){m.textContent='Paste a valid key.';return}const g=/^gsk_/.test(k);ls(g?'ifx_grkey':'ifx_gkey',k);$(g?'grk':'gk').value=k;ls('ifx_sbd','');ls('ifx_nsq','');$('nk').value='';m.textContent='Saved. Now tap Re-run AI research in the economic calendar.'};
-const APP_VERSION='v69';let verAt=0;
+const APP_VERSION='v70';let verAt=0;
 async function verCheck(force){
  if(!/^https?:/.test(location.protocol)||(!force&&Date.now()-verAt<10*60e3))return;verAt=Date.now();
  try{const r=await fetch(location.origin+location.pathname+'?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}});
