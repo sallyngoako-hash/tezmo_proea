@@ -47,6 +47,34 @@ async function handler(req) {
     }
   };
 
+  /* every approved phone that allowed notifications is remembered here (it does not need START), so update alerts can reach everyone */
+  const updKey = "upd:" + sha(canon(email)).slice(0, 24);
+  if (action === "sub") {
+    const r2 = (await st.get(updKey, { type: "json" })) || { email, subs: [] };
+    addSub(r2, b.sub); r2.at = Date.now(); await st.setJSON(updKey, r2);
+    return J({ ok: true, push: (r2.subs || []).length > 0 });
+  }
+  /* one broadcast to every known phone (START users and update-alert users), each phone once */
+  async function broadcast(payload, topic) {
+    await vapid();
+    const keys = [...(await st.list({ prefix: "act:" })).blobs, ...(await st.list({ prefix: "upd:" })).blobs];
+    const seen = new Set(); let phones = 0, pushed = 0, failed = 0;
+    for (let i = 0; i < keys.length; i += 25) {
+      await Promise.all(keys.slice(i, i + 25).map(async (x) => {
+        const r = await st.get(x.key, { type: "json" }); if (!r || !r.subs || !r.subs.length) return;
+        const keep = [];
+        for (const sub of r.subs) {
+          if (seen.has(sub.endpoint)) { keep.push(sub); continue; }
+          seen.add(sub.endpoint); phones++;
+          try { await webpush.sendNotification(sub, payload, { TTL: 86400, urgency: "normal", topic }); pushed++; keep.push(sub); }
+          catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) continue; failed++; keep.push(sub); }
+        }
+        if (keep.length !== r.subs.length) { r.subs = keep; await st.setJSON(x.key, r); }
+      }));
+    }
+    return { records: keys.length, phones, pushed, failed };
+  }
+  const UPD = (v) => JSON.stringify({ id: "U" + v, kind: "update", title: "Hello Trader, TEZMO_PRO here!", body: "New update is ready. It's time to print some penny" });
   if (action === "whoami") return J({ ok: true, owner: isOwner, admin: isAdmin });
   if (action === "vapid") return J({ ok: true, key: await vapid() });
 
@@ -88,22 +116,16 @@ async function handler(req) {
     } catch (e) {}
     if (live !== v) return J({ ok: true, wait: true });                    /* the new version is not live yet: try again later */
     await st.setJSON("release", { v, t: Date.now() });                      /* remembered before sending, so it goes out once only */
-    await vapid();
-    const payload = JSON.stringify({ id: "U" + v, kind: "update", title: "Hello Trader, TEZMO_PRO here!", body: "New update is ready. It's time to print some penny" });
-    const { blobs } = await st.list({ prefix: "act:" });
-    let pushed = 0, failed = 0;
-    for (let i = 0; i < blobs.length; i += 25) {
-      await Promise.all(blobs.slice(i, i + 25).map(async (x) => {
-        const r = await st.get(x.key, { type: "json" }); if (!r || !r.subs || !r.subs.length) return;
-        const keep = [];
-        for (const sub of r.subs) {
-          try { await webpush.sendNotification(sub, payload, { TTL: 86400, urgency: "normal", topic: ("upd" + v).slice(0, 32) }); pushed++; keep.push(sub); }
-          catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) continue; failed++; keep.push(sub); }
-        }
-        if (keep.length !== r.subs.length) { r.subs = keep; await st.setJSON(x.key, r); }
-      }));
-    }
-    return J({ ok: true, announced: v, pushed, failed });
+    const out = await broadcast(UPD(v), ("upd" + v).slice(0, 32));
+    if (!out.phones) await st.delete("release");                            /* nobody to tell yet: allow another try later */
+    return J({ ok: true, announced: v, ...out });
+  }
+  /* the owner can send the update alert by hand and see how many phones it reached */
+  if (action === "announce") {
+    if (!isAdmin) return J({ ok: false, reason: "forbidden" }, 403);
+    const v = String(b.v || "x").replace(/[^a-z0-9]/gi, "").slice(0, 12) || "x";
+    const out = await broadcast(UPD(v + "m" + Date.now().toString(36)), ("man" + Date.now().toString(36)).slice(0, 32));
+    return J({ ok: true, ...out });
   }
 
   /* 4. only the owner publishes */
