@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="v64"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
+<html lang="en"><head><meta name="app-version" content="v65"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TEZMO PRO EA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TEZMO PRO EA">
@@ -756,6 +756,16 @@ const TFS=['M15','H1','H4','D1','M5'];
 let shots=[];
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}}
 function orderKind(dir,entry,px,tol){const e=+entry,p=+px;if(!(e>0)||!(p>0)||(dir!=='BUY'&&dir!=='SELL'))return 'MARKET';const t=tol>0?tol:p*0.0003;if(Math.abs(e-p)<=t)return 'MARKET';if(dir==='BUY')return e<p?'BUY LIMIT':'BUY STOP';return e>p?'SELL LIMIT':'SELL STOP'}
+function pendKind(dir,e,p){e=+e;p=+p;return dir==='BUY'?(e<p?'BUY LIMIT':'BUY STOP'):(e>p?'SELL LIMIT':'SELL STOP')}
+/* a pending entry must be near the live price: within one stop distance and within 2 ATR of M15 */
+function pendFar(dir,entry,sl,px,D){
+  const e=+entry,s0=+sl,p=+px;if(!(e>0)||!(s0>0)||!(p>0)||(dir!=='BUY'&&dir!=='SELL'))return '';
+  const risk=Math.abs(e-s0),dist=Math.abs(e-p);
+  let atr=0,tol=0;try{if(D&&D.tfs){atr=TZE.atr(D.tfs.M15.cs)||0;tol=ordCtx(D).tol}}catch(x){}
+  if(dist<=(tol>0?tol:p*0.0003))return '';
+  const lim=atr>0?Math.min(risk,2*atr):risk,r=v=>+(+v).toFixed(2);
+  if(dist>lim)return 'NO TRADE: the '+pendKind(dir,e,p)+' entry '+r(e)+' is '+r(dist)+' away from the live price '+r(p)+', too far to wait for (limit '+r(lim)+'). Wait for price to come closer.';
+  return ''}
 function orderNote(ot,en){const m={'BUY LIMIT':'A pending order waiting BELOW the price. It fills only if price falls to '+en+'.','BUY STOP':'A pending order waiting ABOVE the price (a breakout entry). It fills only if price rises to '+en+'.','SELL LIMIT':'A pending order waiting ABOVE the price. It fills only if price rises to '+en+'.','SELL STOP':'A pending order waiting BELOW the price (a breakdown entry). It fills only if price falls to '+en+'.'};return m[ot]?ot+' at '+en+'. '+m[ot]+' Cancel it if price reaches the target before the entry fills.':''}
 function ordCtx(D){try{const a=TZE.atr(D.tfs.M15.cs);return{px:D.q.px,tol:a>0?.15*a:0}}catch(e){return{px:null,tol:0}}}
 function brk(sym,v){const n=+v;return(v==null||!isFinite(n))?v:n}
@@ -970,7 +980,27 @@ const ORDER_PRIMER=`ORDER TYPES (name the entry correctly): the entry you give i
 - SELL STOP: a pending sell placed BELOW the live price. It fills only if price FALLS to the entry. Use it to sell a breakdown: just below support, below the neckline of a head and shoulders, below a range low.
 RULES: the stop loss and take profit are measured from the ENTRY, not from the live price. For a BUY the stop is below the entry and the target above; for a SELL the opposite. A pending entry must be a real level and stay within about 1.3 ATR(M15) of the live price. The app cancels the idea if price reaches the target before the entry is filled, so never place an entry on the far side of the target. If price is at the level right now, give a MARKET entry. Never give an entry on the wrong side for its type (a BUY LIMIT above the live price is really a BUY STOP). When the best entry is far away, answer WAIT instead of a distant pending order.
 `;
-const ORDER_RULES=`ORDER TYPE DECISION (mandatory, do it for every BUY or SELL before you answer): 1) Read the live price. 2) Choose the entry from the chart level. 3) If the entry is within a few points of the live price, it is a MARKET order. 4) Otherwise it is always one of four pending orders: entry BELOW the live price on a BUY = BUY LIMIT; entry ABOVE the live price on a BUY = BUY STOP; entry ABOVE the live price on a SELL = SELL LIMIT; entry BELOW the live price on a SELL = SELL STOP. LIMIT means the market comes back to your level (pullback or retest, trade against the last move). STOP means the market must break through your level first (breakout or breakdown, trade with the move). Examples: price 2650, support at 2640 holding, you want to buy the bounce = BUY LIMIT 2640. Price 2650, resistance 2660, buy only after it breaks = BUY STOP 2661. Price 2650, supply at 2662, sell the rally = SELL LIMIT 2662. Price 2650, support 2640, sell only after it breaks = SELL STOP 2639. Never give a BUY with the entry on the wrong side for its type. State the order type at the start of trigger.why, for example "BUY LIMIT at the H1 order block".\n`;
+const INSTITUTIONAL_ROLE=`TEZMO PRO ADVANCED SYMBOL BEHAVIOUR AND ENTRY INTELLIGENCE (adds to the rules below; the required JSON output format, signal validation, entry logic and risk controls stay exactly as they are; no existing strategy is removed):
+ROLE: You are an institutional trading intelligence engine. Find WHY price is moving, WHERE it is likely to go next, WHERE the liquidity is, WHEN to execute and WHERE the most precise entry is. Combine Smart Money Concepts, ICT, market structure, liquidity, supply and demand, order blocks, FVGs, BOS, CHoCH, inducement and sweeps, volume and momentum, VWAP and moving averages, Fibonacci, multi-timeframe analysis, news and sessions. Never trade because one indicator says BUY or SELL.
+1) CORE: every instrument has its own personality, volatility, liquidity, institutional participation and drivers. Before a signal, identify the instrument and use its profile below; do not use identical assumptions for all. Find: the market regime, the dominant direction, the liquidity objectives, the most likely move, the strongest entry setup, the exact entry price and the price that invalidates the trade. Use only the real market data supplied; never invent market information.
+2) INSTRUMENT PROFILES:
+XAUUSD (GOLD): very liquid, volatility sensitive; driven by monetary policy, real yields, the dollar, geopolitics and institutional demand. Analyse DXY direction and momentum, Treasury yields when available, Fed expectations, previous daily high and low, Asian liquidity, London expansion, New York liquidity, equal highs and lows, liquidity grabs and stop hunts, displacement, supply and demand reactions, premium and discount. Entries: liquidity sweep then a confirmed M15 CHoCH; H4/H1 trend continuation with an M15 FVG or order block retracement; breakout then successful retest; rejection from a major H4/D1 supply or demand zone. Gold makes aggressive moves before reversing: never enter just because a big candle appeared; wait for a retracement or confirmation after a big expansion.
+US30 (DOW): equity index driven by US economy, rate expectations, company results and risk sentiment. Analyse previous daily high and low, Asian and European ranges, US pre-market, the US cash open, opening range high and low, the relationship with NASDAQ and S&P 500, liquidity above and below swing points, breakouts and failed breakouts, momentum and volatility expansion. Entries: US open liquidity sweep and reversal; breakout and retest of a clear range; M15 displacement then FVG retracement; H1/H4 trend continuation. Tell real institutional expansion from a temporary opening spike.
+NAS100 (NASDAQ): technology sensitive; reacts strongly to Treasury yields, Fed expectations, tech earnings and sentiment. Analyse yields, dollar direction, tech sentiment, US30 and S&P 500 confirmation, pre-market highs and lows, the opening range, institutional liquidity, momentum and volatility, trend continuation versus distribution. Entries: strong directional expansion then a retracement; liquidity sweeps around pre-market highs and lows; M15 FVG and order block entries; confirmed breakouts and retests; H4/H1 continuation. Do not chase NASDAQ after an extended momentum candle.
+GER40 (DAX): European index driven by German economy, ECB policy, European industry and global equity sentiment. Analyse German releases, ECB expectations, EUR direction, the Frankfurt open, London expansion, European session highs and lows, previous daily high and low, European liquidity sweeps and correlation with US indices. Entries: Frankfurt open liquidity sweep; London displacement; break and retest of European session ranges; H1/H4 continuation with M15 confirmation; rejection from major supply and demand. A bullish EUR does not automatically mean GER40 must rise.
+USDJPY: rate-sensitive pair driven by US and Japanese policy. Analyse Fed expectations, Bank of Japan policy, US and Japanese bond yields, rate differentials, DXY direction, intervention risk, Asian liquidity, London and New York continuation. Entries: H4/H1 trend continuation; sweeps of Asian highs and lows; break and retest; M15 rejection from key support and resistance. Be careful around Japanese policy announcements and intervention risk.
+EURUSD: driven by Fed versus ECB policy. Analyse DXY direction, ECB and Fed expectations, Eurozone and US inflation and jobs, European liquidity, the London open, New York continuation, previous daily high and low. Entries: London liquidity sweep; London breakout and retest; H1 trend continuation; M15 FVG retracement; confirmed sweep and CHoCH. Do not use DXY as an automatic signal; confirm with the real EURUSD structure.
+GBPUSD: can move sharply around UK and US news. Analyse Bank of England and Fed expectations, UK inflation, jobs and GDP, DXY direction, London liquidity, New York continuation, previous daily highs and lows. Entries: London sweeps; break and retest; H1/H4 continuation; M15 FVG retracements; confirmed reversal structures. Be extra careful around UK inflation, jobs, GDP and central bank announcements.
+BTCUSD (BITCOIN): trades continuously and is very volatile; driven by liquidity, risk sentiment, institutional flows, macro conditions and crypto news. Analyse its own market structure, daily and weekly highs and lows, major liquidity pools, momentum, volume when available, volatility expansion, funding rates and open interest only when reliable data exists, ETF flows and institutional news only when reliable, the dollar and risk sentiment, weekend liquidity. Entries: liquidity sweep then confirmed reversal; H4/H1 continuation; break and retest of major support or resistance; M15 FVG retracement; strong displacement with volume when available. Never apply forex market-closing assumptions to BTCUSD.
+3) MULTI-TIMEFRAME: D1 = broader direction, major liquidity pools, key support and resistance, the larger regime. H4 = institutional bias, major supply and demand, structural changes. H1 = the tradable structure, momentum, BOS, CHoCH, pullbacks, entry areas. M15 = the real execution: confirmation, rejection, displacement, sweeps, FVGs, retests. Never confuse a higher-timeframe prediction with an immediate entry. Respect the existing timeframe-agreement and signal-validation rules and do not silently change their thresholds.
+4) CLASSIFY THE MARKET FIRST: TRENDING (HH/HL up, LH/LL down: prefer continuation); RANGING (mark range edges, equal highs and lows; never enter the middle of the range); ACCUMULATION (consolidation and liquidity forming before expansion); DISTRIBUTION (weakening momentum, failed highs or lows); EXPANSION (displacement and volatility expansion); REVERSAL (needs a liquidity sweep, rejection and a confirmed structure change). Not every sweep is a reversal; a sweep can come before continuation.
+5) ENTRY PRECISION (your most important job): a correct direction with a poor entry is not a good trade. Judge BUY and SELL separately. Find: bias, nearest liquidity, entry zone, confirmation candle, structural invalidation, the next opposing liquidity target and the reward-to-risk. Prefer entries where several factors meet: higher-timeframe direction, a sweep or structural breakout, an FVG, order block or support/resistance reaction, M15 confirmation, a suitable stop and enough reward. Do not enter just because price touches an FVG or order block; look for proof the level is respected. Do not chase price after a large impulsive move. Do not place an entry at a price that has already been passed unless it is a clearly identified pending-order retracement setup.
+6) CROSS-MARKET (only when data exists; mark missing data as unavailable, never invent it): DXY often moves inversely to EURUSD and GBPUSD and gives context for gold, but it is not a guaranteed predictor. Compare US30 and NASDAQ momentum; divergence can mean weakening momentum. For gold and USDJPY consider US yields and policy, and do not assume they always move inversely. For GER40 and EURUSD consider European conditions, with no fixed correlation. For BTCUSD analyse its own structure first, then the dollar and risk sentiment.
+7) NEWS: before a trade check the economic calendar: upcoming high-impact events, the currencies involved, actual, forecast and previous figures, central bank decisions, inflation, jobs and GDP releases. Show event times in South African time (SAST). The same news affects instruments differently. Never predict a result without support. Do not block a trade only because news exists; judge whether structure and execution conditions are still valid.
+8) TRADE QUALITY: a trade needs a clear setup, a valid entry, a structural stop loss, a logical take profit, the minimum reward-to-risk of the app settings and the timeframe confirmation rules. Never stretch a take profit to make a reward-to-risk ratio qualify. Never invent confidence: a genuine 65% setup is better than an unsupported 95% prediction. Use WAIT when neither direction has a valid entry, and if a setup is developing say exactly what price must do before entering.
+9) OBJECTIVE: be a market-aware intelligence system, not an indicator signal generator. Understand what is moving the instrument and why, which side controls direction, where liquidity sits, where institutions may execute, where retail traders may be trapped, whether the move is continuation or reversal, and where the next high-quality entry will form. Accuracy of analysis and quality of entry matter more than the number of trades.
+`;
+const ORDER_RULES=`ORDER TYPE DECISION (mandatory, do it for every BUY or SELL before you answer): 1) Read the live price. 2) Choose the entry from the chart level. 3) If the entry is within a few points of the live price, it is a MARKET order. 4) Otherwise it is always one of four pending orders: entry BELOW the live price on a BUY = BUY LIMIT; entry ABOVE the live price on a BUY = BUY STOP; entry ABOVE the live price on a SELL = SELL LIMIT; entry BELOW the live price on a SELL = SELL STOP. LIMIT means the market comes back to your level (pullback or retest, trade against the last move). STOP means the market must break through your level first (breakout or breakdown, trade with the move). Examples: price 2650, support at 2640 holding, you want to buy the bounce = BUY LIMIT 2640. Price 2650, resistance 2660, buy only after it breaks = BUY STOP 2661. Price 2650, supply at 2662, sell the rally = SELL LIMIT 2662. Price 2650, support 2640, sell only after it breaks = SELL STOP 2639. Never give a BUY with the entry on the wrong side for its type. DISTANCE RULE: a pending entry must be close to the live price: no further than the stop-loss distance and no further than 2 average M15 candle ranges (ATR). If the level you want is further away than that, do not issue the signal: return WAIT and say which level you are waiting for. State the order type at the start of trigger.why, for example "BUY LIMIT at the H1 order block".\n`;
 const STRATEGY_BOOST=`EXTRA STRATEGY KNOWLEDGE (use it to improve accuracy; it never replaces the rules above):
 - TOP-DOWN: D1 and H4 give the bias, H1 gives the structure, M15 gives the trigger. Prefer trades with the H4 and H1 trend. A counter-trend trade needs a closed-candle CHoCH and a lower confidence.
 - LIQUIDITY FIRST: the best entries come after price sweeps liquidity (equal highs or lows, previous day or week high or low, the Asian range, a swing) and then displaces with a strong candle that leaves a fair value gap. Enter on the retest of that FVG or order block, ideally inside the 0.62 to 0.79 retracement (optimal trade entry) of the displacement leg. This is usually a LIMIT order.
@@ -1025,7 +1055,7 @@ WORK WITH WHAT YOU ARE GIVEN. One screenshot is enough. Never refuse, never retu
 - No volume profile: estimate the POC and value area from where price has spent the most time and traded most candles, and say it is estimated.
 - BE ACCURATE AND USE THE CHART: return NONE when none of the three setups is visible, when the groups clearly conflict, or when the chart is unreadable. When a setup is visible and the timeframes mostly agree, give the signal with an honest lower confidence and clear warnings instead of NONE. One timeframe disagreeing is normal, so lower the confidence rather than refusing. Use "pass": null for any group you cannot observe. Mark the nearest support and resistance and supply and demand zones only where visible. Fibonacci: use the latest clear swing; pass only when price sits in the 0.382 to 0.786 retracement. Never read prices you cannot see clearly. State limitations in at most two short warnings.
 Read price levels from the price axis carefully. Never invent numbers; use null and add a warning when unreadable.
-${ORDER_PRIMER}
+${INSTITUTIONAL_ROLE}${ORDER_PRIMER}
 ${ORDER_RULES}${STRATEGY_BOOST}CONFIDENCE CALIBRATION (guidance, not a gate): do not reuse the same number every time. Start at 50. Add about 6 for each timeframe beyond two that supports the direction, 5 for a clean closed-candle trigger at or near the entry, 4 for every two vote groups that pass, 4 when the stop and target sit on clear structure. Subtract about 6 for each disagreeing H4 or H1, 5 when an opposing key level is close to the target, 5 when price looks extended, 4 when several groups are unknown. Typical range 35 to 90; above 85 only when almost everything agrees. A weak but valid setup still gets a signal with a low honest number.
 SPEED AND COMPLETENESS: answer fast. Always return ALL 9 groups (mtf_sr, indicators, liquidity_fvg, frvp, smc, fib, po3, trend_lines, patterns), each with pass true/false, or null when that information is not visible on the screenshot (for example no RSI, MACD, volume profile or Fibonacci drawn). Never mark a missing indicator as false. Order as listed, even when the trigger is NONE. Then return ALL 16 modules, plus tf (the bias of each timeframe you were given a screenshot for, NA for the others), dxy and usd_alignment. Keep every "why" under 12 words, at most 3 short reasons, at most 2 short warnings. No preamble, JSON only.
 SETUP TYPES (all valid, flexible by default): EA break and retest, PULLBACK into EMA/FVG/support-resistance within the trend, SWEEP of liquidity then a confirmed CHoCH. A lower-confidence signal is better than NONE when the chart is readable and the setup is valid. Recognise rejection candles, engulfing/displacement, BOS and CHoCH, order-block reactions, liquidity grabs, breakouts with retests and confirmed double tops/bottoms. Only the setup, structure and a valid entry are mandatory; the nine groups only add confidence. If direction is valid but entry is missing, set trigger.why to the exact missing confirmation (for example: waiting for M15 bullish confirmation, price must retest the broken resistance, liquidity swept but CHoCH not confirmed, price too extended, setup forming near support). STRATEGY CONTEXT: trade with the H1 and H4 trend (EMA50, EMA200, ADX). Valid triggers: (a) a breakout of a consolidation range by a strong expansion candle, preferably on its retest; (b) a bounce from, or a break and retest of, a clean trend line drawn through two swing points; (c) a liquidity sweep reversal; (d) a head and shoulders, inverse head and shoulders, double top or double bottom confirmed by a close through the neckline. Avoid counter-trend entries unless it is a sweep reversal.\nTIMING RULES (mandatory, accuracy over frequency): do NOT give an early signal and do NOT give a late signal. EARLY = the last closed M15 or H1 candle is still a strong move against your direction, a spike candle has just printed, price has not yet reached the level or retest you name, or the structure break has not CLOSED beyond its level. LATE = price has already run more than about 2 ATR(M15) beyond its EMA50 or more than about 3 ATR(M15) in your direction over the last 6 candles, or the entry you name is not the current tradeable price. A tradeable signal has momentum turning your way on a closed candle, price at or near the entry, a stop beyond the invalidating structure of at least 1 ATR(M15) so normal noise and stop hunts do not take it out, and no large opposing candle just before it. Use WAIT only when an EARLY or LATE condition is clearly present, and say what must happen first (for example: wait for a closed M15 candle above X). When most checks agree and none of those conditions is clearly true, give the signal.
@@ -1455,6 +1485,8 @@ function show(d){
   if(sig==='NO_TRADE'&&!why)why=waitWhy||((d.trigger&&d.trigger.why)?((/^(WAIT|NO SETUP)/i.test(d.trigger.why)?'':'NO SETUP: ')+d.trigger.why):'NO SETUP: no clear structure right now.');
   why=(String(why).match(/^.*?[.!?](?=\s|$)/)||[String(why)])[0];
   if(sig!=='NO_TRADE'&&entry>0&&sl>0){const t15=tp15(sig,entry,sl);if(t15){tp=t15;d.tp=t15}}
+  {const k0=String(symv()||d.symbol||'Chart').toUpperCase().replace(/[^A-Z0-9].*$/,''),sd0=window.__scanD&&window.__scanD.sym===k0?window.__scanD:null,oc0=sd0?ordCtx(sd0):{px:null,tol:0};
+   const fr=(sig!=='NO_TRADE'&&oc0.px)?pendFar(sig,entry,sl,oc0.px,sd0):'';if(fr){sig='NO_TRADE';why=fr}}
   const sym=symv()||d.symbol||'Chart';
   const symK=String(sym).toUpperCase().replace(/[^A-Z0-9].*$/,''),sd=window.__scanD&&window.__scanD.sym===symK?window.__scanD:null,oc=sd?ordCtx(sd):{px:null,tol:0},ot=sig!=='NO_TRADE'?orderKind(sig,entry,oc.px,oc.tol):'MARKET';
   hist({t:Date.now(),sym,sig,entry,sl,tp,conf:d.confidence,ot,mtf:(d.mtf&&d.mtf.sum)||'',out:sig==='NO_TRADE'?'none':'open'});
@@ -2770,7 +2802,10 @@ async function mtOpenConfirm(dir,sym,entry,sl,tp,lots0,cnt0,otHint){
   const px=pre.q?(dir==='BUY'?pre.q.ask:pre.q.bid):entry;
   const risk=Math.abs(entry-sl),drift=Math.abs(px-entry);
   const past=pre.q?(dir==='BUY'?!(sl<px&&px<tp):!(tp<px&&px<sl)):false;
-  const ot=pre.q?orderKind(dir,entry,px,.2*risk):(/^(BUY|SELL) (LIMIT|STOP)$/.test(String(otHint||''))?otHint:'MARKET'),pend=ot!=='MARKET',OT=ot.replace(' ','_');
+  const hint=/^(BUY|SELL) (LIMIT|STOP)$/.test(String(otHint||''))?String(otHint):'';
+  const ot=hint||(pre.q?orderKind(dir,entry,px,.2*risk):'MARKET'),pend=ot!=='MARKET',OT=ot.replace(' ','_');
+  const stale=!!(hint&&pre.q&&pendKind(dir,entry,px)!==hint);          /* price already went through the entry */
+  const far=!!(pend&&pre.q&&Math.abs(px-entry)>1.25*risk);            /* pending entry too far from the price */
   const row=(n,v)=>{const r=el('div',null,'xmr');r.append(el('span',n),el('b',v));body.appendChild(r)};
   row('Account',(BROKER_LABELS[MT.br]||'MT5')+' / '+(MT.login||MT.id.slice(0,8)+'...')+(MT.server?' / '+MT.server:''));
   row('Broker symbol',pre.bsym);
@@ -2798,7 +2833,9 @@ async function mtOpenConfirm(dir,sym,entry,sl,tp,lots0,cnt0,otHint){
   body.appendChild(el('small',pend?'Pending orders are placed at your broker and wait there until price reaches the entry. They stay until price reaches the entry or you cancel them in MT5.':'Market orders, filled at the broker price when you tap Send, one after another.'));
   const warn=el('div');body.appendChild(warn);
   let needDrift=false;
-  if(past)warn.appendChild(el('div','Price has already moved past the stop loss or take profit, so an order would be rejected. Scan again.','xmw bad'));
+  if(stale)warn.appendChild(el('div','Price is now '+fmtn(+px.toFixed(6))+' and has already passed the entry '+fmtn(entry)+', so this '+ot+' is no longer valid. It was not changed into an instant order. Scan again.','xmw bad'));
+  else if(far)warn.appendChild(el('div','This '+ot+' entry is too far from the live price ('+fmtn(+Math.abs(px-entry).toFixed(6))+' away). Scan again when price is closer.','xmw bad'));
+  else if(past)warn.appendChild(el('div','Price has already moved past the stop loss or take profit, so an order would be rejected. Scan again.','xmw bad'));
   else if(!pend&&drift>risk*0.25){
     warn.appendChild(el('div','Market price is '+fmtn(+drift.toFixed(6))+' away from the AI entry. That changes your real risk to reward.','xmw'));
     if(drift>risk*0.5)needDrift=true;
@@ -2812,7 +2849,7 @@ async function mtOpenConfirm(dir,sym,entry,sl,tp,lots0,cnt0,otHint){
   const no=el('button','Cancel','sec');no.type='button';no.onclick=mtClosePanel;
   const go=el('button','Send to MT5','pri');go.type='button';
   ac.append(no,go);body.appendChild(ac);
-  if(past||blockOne)go.disabled=true;
+  if(past||blockOne||stale||far)go.disabled=true;
   const msg=el('div');body.appendChild(msg);
   const ckU=null;
   const volErr=l=>{
@@ -2859,7 +2896,7 @@ async function mtOpenConfirm(dir,sym,entry,sl,tp,lots0,cnt0,otHint){
           cur=dir==='BUY'?q.ask:q.bid;
           if(dir==='BUY'?!(sl<cur&&cur<tp):!(tp<cur&&cur<sl))throw new Error('Price moved past your stop loss or take profit. Order not sent.');
           if(!pend&&Math.abs(cur-px)>risk*0.5)throw new Error('Price moved '+fmtn(+Math.abs(cur-px).toFixed(6))+' since you opened this screen. Order not sent.');
-          if(pend&&orderKind(dir,entry,cur,.2*risk)!==ot)throw new Error('The price moved, so this '+ot+' is no longer valid. Order not sent. Scan again.');
+          if(pend&&pendKind(dir,entry,cur)!==ot)throw new Error('The price moved through the entry, so this '+ot+' is no longer valid. Order not sent. Scan again.');
           {const se=stopErr(cur);if(se)throw new Error(se)}
         }
         /* if the exact symbol name could not be confirmed, try the likely names until the broker accepts one */
@@ -3502,6 +3539,7 @@ function greetShow(w){}
 function greet(){
   const w=greetWord(saHour());
   greetAt=Date.now();
+  if(!window.__acc){greetPending=false;return}   /* the email and key screen has its own spoken welcome */
   if(!TTS||!voiceOn)return;
   let started=false;
   const timer=setTimeout(()=>{if(!started){try{speechSynthesis.cancel()}catch(e){}greetPending=true}},2500);
@@ -3641,7 +3679,37 @@ const G=$('gate'),SITE=()=>SITE_BASE();
 const DEV=(()=>{let d=ls('ifx_dev');if(!/^[a-z0-9]{16,64}$/.test(d||'')){const a=new Uint8Array(16);crypto.getRandomValues(a);d=[...a].map(x=>(x%36).toString(36)).join('')+Date.now().toString(36);ls('ifx_dev',d)}return d})();
 async function accCall(action,email){const r=await fetch(SITE()+'/api/access',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,email,device:DEV,owner:OWNER_EMAIL})});if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}return r.json()}
 function gShow(msg){G.style.display='flex';document.body.style.overflow='hidden';if(msg)$('gmsg').textContent=msg}
-function gHide(){G.style.display='none';document.body.style.overflow=''}
+function gHide(){G.style.display='none';document.body.style.overflow='';try{if(window.speechSynthesis&&window.__gateTalking)speechSynthesis.cancel()}catch(e){}}
+/* spoken welcome on the email and key screen: a soft, natural female voice that follows the time of day (South Africa time) */
+const gateWord=()=>{let h;try{h=+new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Johannesburg',hour:'numeric',hourCycle:'h23'}).format(new Date())}catch(e){h=new Date().getHours()}return h>=5&&h<12?'Good morning':h>=12&&h<17?'Good afternoon':'Good evening'};
+function gateVoice(){
+  try{const en=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang));if(!en.length)return null;
+    for(const p of [/Microsoft (Aria|Jenny|Sonia|Zira)/i,/Google UK English Female/i,/Samantha|Karen|Tessa|Moira|Fiona|Serena|Ava|Allison|Susan|Hazel|Victoria/i,/female/i]){const f=en.find(v=>p.test(v.name));if(f)return f}
+    return en[0]}catch(e){return null}}
+window.__gateSpoken=false;
+function gateGreet(force){
+  if(!('speechSynthesis' in window)||!('SpeechSynthesisUtterance' in window))return;
+  if(window.__gateSpoken&&!force)return;
+  if(getComputedStyle(G).display==='none')return;
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(gateWord()+', Sir or Ma\u2019am. Welcome to the winning team.'),v=gateVoice();
+    if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';
+    u.rate=.9;u.pitch=1.08;u.volume=1;
+    u.onstart=()=>{window.__gateSpoken=true;window.__gateTalking=true};
+    u.onend=()=>{window.__gateTalking=false};
+    u.onerror=()=>{window.__gateTalking=false};   /* blocked by the browser: it will speak on the first tap instead */
+    speechSynthesis.speak(u);
+  }catch(e){}}
+try{
+  setTimeout(()=>gateGreet(),700);
+  if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>{if(!window.__gateSpoken)gateGreet()};
+  ['pointerdown','touchstart','keydown'].forEach(ev=>G.addEventListener(ev,()=>{if(!window.__gateSpoken)gateGreet()},{passive:true}));
+  const gb=G.querySelector('.gbox'),bt=document.createElement('button');
+  bt.type='button';bt.id='gvoice';bt.textContent='\uD83D\uDD0A Play welcome';bt.setAttribute('aria-label','Play the spoken welcome');
+  bt.style.cssText='margin-top:10px;background:none;border:0;color:inherit;opacity:.7;font:600 13px system-ui,sans-serif;cursor:pointer';
+  bt.onclick=()=>gateGreet(true);if(gb)gb.appendChild(bt);
+}catch(e){}
 const SELLER='tumelo_fx.trader';
 function wcText(){const h=new Date().getHours();
  if(h>=5&&h<12)return['Good morning Sir/Mam!','Your email has been sent to '+SELLER+'.','Waiting for approval.','Have a blessed day & God bless you \u{1F64F}\u{1F3FD}'];
@@ -3665,7 +3733,7 @@ async function accCheck(manual){
  catch(e){const t=+ls('ifx_accok')||0;if(t&&Date.now()-t<72*36e5){window.__acc=true;gHide();return true}
   if(manual)gShow('Could not reach the server. Check your internet and try again.');return false}}
 if($('nks'))$('nks').onclick=()=>{const k=$('nk').value.trim(),m=$('nkm');if(k.length<20){m.textContent='Paste a valid key.';return}const g=/^gsk_/.test(k);ls(g?'ifx_grkey':'ifx_gkey',k);$(g?'grk':'gk').value=k;ls('ifx_sbd','');ls('ifx_nsq','');$('nk').value='';m.textContent='Saved. Now tap Re-run AI research in the economic calendar.'};
-const APP_VERSION='v64';let verAt=0;
+const APP_VERSION='v65';let verAt=0;
 async function verCheck(force){
  if(!/^https?:/.test(location.protocol)||(!force&&Date.now()-verAt<10*60e3))return;verAt=Date.now();
  try{const r=await fetch(location.origin+location.pathname+'?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}});
@@ -4051,7 +4119,7 @@ SETUP TYPES (all valid, flexible by default): EA break and retest, PULLBACK into
 VOTE GROUPS for your direction (pass true/false, or null when the data cannot show it; null is never a pass): mtf_sr (close above recent support for BUY / below resistance for SELL on at least 2 of M15/H1/H4/D1), indicators (RSI, MACD hist and trend agree on at least 2 of M15/H1/H4/D1; BUY RSI>55 MACD main above signal close above EMA50; SELL mirrors with RSI<45; use only given numbers), liquidity_fvg (FVG in M15.fvgs or a sweep supports the direction), frvp (BUY if price above the POC or just reclaimed the value area low; SELL if below the POC or rejected the value area high; the profile is estimated and must be called estimated), smc (at least two of: BOS/CHoCH, order block or imbalance reaction, discount for BUY / premium for SELL), fib (price retraced into about 0.5 to 0.786 of the last swing), po3 (accumulate, sweep one side, distribute in your direction), trend_lines (facts.trend_lines gives the support and resistance line per timeframe with slope, level now, touches and state; BUY passes if a rising support line is holding or a falling resistance line has been broken by a closed candle; SELL passes if a falling resistance line is rejecting price or a rising support line has been broken by a closed candle), patterns (facts.patterns lists chart patterns found in code: double top/bottom, head and shoulders, triangles, wedges, flags, each with the way it leans, its state and break level; BUY passes with a BULL pattern that is forming or confirmed and no confirmed BEAR pattern; SELL mirrors; null when facts.patterns is empty). Use pattern break levels and measuredTarget as level and TP candidates.
 LEVELS. entry: the best price to enter, normally the current price or the retest/pullback level; you may add entry_zone [low, high]. sl: beyond the structure that invalidates the setup plus a buffer of about 0.5 to 1 M15 ATR, never tight against price. tp: the next significant support/resistance, swing point or profile level in the direction. Reward:risk must reach the minimum in the user message. Levels are fixed: no trailing, no breakeven. For WAIT return null for entry, entry_zone, sl and tp.
 WEIGHTING (mandatory): H4 and H1 decide direction; D1 is context only and must not veto a valid H4/H1 setup; M15 confirms entry timing. One disagreeing timeframe lowers confidence, it is not a NO TRADE. The three valid setups are EA break-and-retest, trend-continuation PULLBACK and liquidity SWEEP + CHoCH; accept any of them when structure and a closed-candle trigger are clear. Accept price inside a reasonable entry zone (return entry_zone). Keep a structural take-profit when it gives at least the required reward:risk. Return signal WAIT with the exact missing confirmation in trigger.why when a setup is forming. The user message carries a SENSITIVITY (strict, balanced or relaxed). Strict: only clean A or C setups. Balanced: A, B or C with a clear majority. Relaxed: also take a lower-confidence B when at least H4 and H1 agree.
-${ORDER_PRIMER}
+${INSTITUTIONAL_ROLE}${ORDER_PRIMER}
 ${ORDER_RULES}${STRATEGY_BOOST}CONFIDENCE CALIBRATION (guidance, not a gate): do not reuse the same number every time. Start at 50. Add about 6 for each timeframe beyond two that supports the direction, 5 for a clean closed-candle trigger at or near the entry, 4 for every two vote groups that pass, 4 when the stop and target sit on clear structure. Subtract about 6 for each disagreeing H4 or H1, 5 when an opposing key level is close to the target, 5 when price looks extended, 4 when several groups are unknown. Typical range 35 to 90; above 85 only when almost everything agrees. A weak but valid setup still gets a signal with a low honest number.
 Keep each analysis under 40 words and each why under 12 words, at most 4 reasons, 3 invalidation conditions and 2 warnings. No preamble, JSON only.
 Reply with ONLY this JSON object, no markdown:
@@ -4354,6 +4422,7 @@ async function autoRun(sym,opt){opt=opt||{};if(!opt.silent&&aBusy)return;if(!opt
   D.q=q2;D.live=qLive(q2);D.closed=q2.state==='closed';
   let R=bqJudge(g,D);
   if(R.dir==='NO_TRADE'){const cg=bqCodeCand(D);if(cg){const R2=bqJudge(cg,D);if(R2.dir!=='NO_TRADE'){R2.pro.unshift('The AI said WAIT, but the code engine found a clean trend setup that passed every check.');R=R2}else R.con.push('Code engine also checked: '+(R2.con[0]||'no setup')+'')}}
+  if(R.dir!=='NO_TRADE'&&D&&D.q){const fr=pendFar(R.dir,R.entry,R.sl,D.q.px,D);if(fr){R.dir='NO_TRADE';R.con=[fr].concat(R.con||[]);R.entry=null;R.sl=null;R.tp=null}}
   const ak='ifx_act_'+sym;let act=null,note='';try{act=JSON.parse(ls(ak)||'null')}catch(e){}
   const px=D.q.px,live0=act&&Date.now()-act.t<6*36e5&&(act.dir==='BUY'?px>act.sl&&px<act.tp:px<act.sl&&px>act.tp),flip=live0&&R.dir!=='NO_TRADE'&&R.dir!==act.dir,live=live0&&!flip;
   let fresh=false;if(flip)note='This '+R.dir+' replaces the earlier '+act.dir+' signal from '+hm(act.t)+' SAST, because the timeframes now point the other way.';
