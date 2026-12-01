@@ -75,7 +75,7 @@ async function handler(req) {
     return { records: keys.length, phones, pushed, failed };
   }
   const UPD = (v) => JSON.stringify({ id: "U" + v, kind: "update", title: "Hello Trader, TEZMO_PRO here!", body: "New update is ready. It's time to print some penny" });
-  if (action === "whoami") return J({ ok: true, owner: isOwner, admin: isAdmin });
+  if (action === "whoami") return J({ ok: true, owner: isOwner, admin: isAdmin, srv: 2 });
   if (action === "vapid") return J({ ok: true, key: await vapid() });
 
   /* 2. activate / deactivate */
