@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="v71"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
+<html lang="en"><head><meta name="app-version" content="v74"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TEZMO PRO EA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TEZMO PRO EA">
@@ -931,6 +931,24 @@ document.onpaste=e=>add([...e.clipboardData.items].filter(i=>i.type.startsWith('
 
 const TF_RANK={M5:0,M15:1,H1:2,H4:3,D1:4,W1:5,DXY:8,Other:9};
 function sortShots(){shots.sort((a,b)=>(TF_RANK[a.tf]!=null?TF_RANK[a.tf]:9)-(TF_RANK[b.tf]!=null?TF_RANK[b.tf]:9))}
+async function detectTFs(batch){
+  /* reads the timeframe printed on each chart (for example XAUUSD,H1) and puts the screenshots in order M15, H1, H4, D1 by itself */
+  try{
+    batch=batch.filter(x=>x&&!x.manual);if(!batch.length)return;
+    batch.forEach(x=>x.read=1);
+    st('Reading the timeframe of each screenshot...');
+    const content=[{type:'text',text:'These are '+batch.length+' trading chart screenshots. For each image, read the timeframe printed on the chart (top-left title or legend, for example "XAUUSD, M15", "XAUUSD,H1", "H4", "1D", "15m", "1h"). Reply ONLY with JSON like {"tfs":["M15","H1"]}: one entry per image, in the same order, each exactly one of M5, M15, H1, H4, D1, W1, or null when you cannot read it.'}];
+    batch.forEach((x,i)=>{content.push({type:'text',text:'Image '+(i+1)+':'});content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:x.b64}})});
+    const txt=await Promise.race([proxy({model:MODEL,max_tokens:200,think:'minimal',system:'You read chart screenshots and answer with JSON only.',messages:[{role:'user',content}]}),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),14000))]);
+    const m=String(typeof txt==='string'?txt:JSON.stringify(txt)).match(/\{[\s\S]*\}/);if(!m)throw new Error('none');
+    const a=(JSON.parse(m[0]).tfs||[]),OK=['M5','M15','H1','H4','D1','W1'];
+    if(!Array.isArray(a)||a.length!==batch.length)throw new Error('mismatch');
+    const seen=new Set(shots.filter(x=>!batch.includes(x)).map(x=>x.tf)),got=a.map(v=>OK.includes(String(v).toUpperCase())?String(v).toUpperCase():null);
+    const names=got.filter(Boolean);if(new Set(names).size!==names.length)throw new Error('duplicate');   /* two charts with one timeframe: do not trust it */
+    batch.forEach((x,i)=>{if(got[i]&&!seen.has(got[i])&&!x.manual){x.tf=got[i];seen.add(got[i])}});
+    sortShots();st('');draw();
+  }catch(e){st('')}
+}
 function add(files){
   const list=[...files].filter(f=>f&&f.type&&f.type.startsWith('image/'));
   if(!list.length){st('No image found. Copy a screenshot or choose an image file.',1);return}
@@ -955,6 +973,7 @@ function add(files){
     const HI=['D1','H4','H1','M15','M5'];
     arr.filter(Boolean).forEach(x=>{const used=shots.map(t=>t.tf);x.tf=HI.find(t=>!used.includes(t))||'Other';shots.push(x)});
     sortShots();st('');draw();
+    detectTFs(arr.filter(Boolean).length?shots.filter(x=>!x.read):[]);
   });
   $('file').value='';
 }
@@ -965,7 +984,7 @@ function draw(){
     const im=document.createElement('img');im.src=s.url;im.alt='Screenshot '+(i+1);
     const sel=document.createElement('select');
     [...TFS,'DXY','Other'].forEach(t=>{const o=document.createElement('option');o.value=o.textContent=t;if(t===s.tf)o.selected=true;sel.appendChild(o)});
-    sel.onchange=()=>{s.tf=sel.value;sortShots();draw()};
+    sel.onchange=()=>{s.tf=sel.value;s.manual=true;sortShots();draw()};
     const b=document.createElement('button');b.textContent='Remove';b.onclick=()=>{shots.splice(i,1);draw()};
     const w=el('div',null,'wrap');w.append(im,el('div',null,'line'));
     d.append(w,sel,b);box.appendChild(d);
@@ -1036,7 +1055,7 @@ const STRATEGY_BOOST=`EXTRA STRATEGY KNOWLEDGE (use it to improve accuracy; it n
 - MOMENTUM: confirm with strong candle bodies, RSI divergence at a higher-timeframe level, ADX above 20 for trend trades, and a sloping EMA 20 or 50. A flat market in the middle of a range is a WAIT.
 - ROUND NUMBERS AND HIGHER-TIMEFRAME LEVELS: .000 and .500 levels, the daily open, previous day high and low act as magnets and barriers.
 - AVOID: buying into a higher-timeframe supply zone or selling into demand; chasing price more than 2 ATR away from EMA 20 or 50; entering after three or more one-direction impulse candles with no pullback; stacking trades while a signal on the same symbol is still open.
-- FIXED REWARD: the app sets the take profit at exactly 1.5 times the distance from entry to stop loss. So place the stop loss at the real invalidation level, then check that the 1.5R target is not behind a major opposing level (higher-timeframe supply or demand, previous day or week high or low, a round number). If it is, lower the confidence a lot or return WAIT.
+- ADR SIZING: the app sizes every trade from the instrument's average daily range (ADR): the stop loss is kept between 10% and 20% of the ADR from the entry (a wider structural stop is tightened to 20%, a very tight one is widened to 10%) and the take profit is set at 2.5 times that stop distance. So choose entries whose real invalidation level sits within roughly 10 to 20% of the ADR, then check that the 2.5R target is not behind a major opposing level (higher-timeframe supply or demand, previous day or week high or low, a round number). If it is, lower the confidence a lot or return WAIT.
 - QUALITY GATE: count independent confluences (trend alignment, liquidity sweep, order block or FVG, fib 0.5 to 0.79, session, momentum, clean structure). Three or more are needed for confidence above 70; below two, return WAIT.
 - SCREENSHOT LABELS: the timeframe labels were chosen by the user. If the timeframe printed on a chart (for example XAUUSD,H1) is different from its label, trust the chart.
 `;
@@ -1458,6 +1477,7 @@ $('go').onclick=async()=>{
     let d=parse(txt);d=eaMerge(d,R);if(window.TZMTF)d=window.TZMTF.scanMerge(d,M);d=sigValidate(d,R);
     for(const [k] of CK.slice(1)){mark(k,!!(d.groups&&d.groups[k]&&d.groups[k].pass));await new Promise(r=>setTimeout(r,30))}
     mark('trigger',!!(d.trigger&&(d.trigger.direction==='BUY'||d.trigger.direction==='SELL')));
+    try{await Promise.race([window.adrEnsure?window.adrEnsure(symv()):null,new Promise(r=>setTimeout(r,3500))])}catch(e){}
     show(d);ck.hidden=true;st('');
   }catch(e){ck.hidden=true;st(e&&e.code?errMsg(e):(e.message||'Request failed.'),1)}
   $('thumbs').classList.remove('scanning');$('bn').classList.remove('on');
@@ -1502,7 +1522,7 @@ function show(d){
   let sig=(dir==='BUY'||dir==='SELL')&&SC.total>=needS?dir:'NO_TRADE';
   if(sig==='NO_TRADE'&&(dir==='BUY'||dir==='SELL'))waitWhy=SC.total>=50?'WAIT: setup score '+SC.total+'/100, '+((d.trigger&&d.trigger.why)||'entry confirmation is still missing')+'.':'NO SETUP: score '+SC.total+'/100 is too low.';
   if(sig!=='NO_TRADE'&&SC.unknown){d.warnings=d.warnings||[];d.warnings.push(SC.unknown+' checks were not visible on the chart and were not counted as failures.')}
-  const entry=num(d.entry),sl=num(d.sl);let tp=num(d.tp),why='';
+  const entry=num(d.entry);let sl=num(d.sl);let tp=num(d.tp),why='';
   if(sig!=='NO_TRADE'){
     if(typeof entry==='number'&&typeof sl==='number'&&entry>0&&sl>0&&entry!==sl&&((sig==='BUY')===(sl<entry))){const rrN=typeof tp==='number'&&tp>0&&((sig==='BUY')?tp>entry:tp<entry)?Math.abs(tp-entry)/Math.abs(entry-sl):0;
       if(rrN<minRR()-.03){if(tp>0&&rrN>0&&rrN<minRR()-.03&&lvK!=='relaxed'&&false){}tp=+(entry+(sig==='BUY'?1:-1)*minRR()*Math.abs(entry-sl)).toFixed(6);d.tp=tp;d.warnings=(d.warnings||[]).concat('Chart target gave '+rrN.toFixed(2)+' reward:risk, so a '+minRR()+'R fallback target was used.')}}
@@ -1510,7 +1530,7 @@ function show(d){
   }
   if(sig==='NO_TRADE'&&!why)why=waitWhy||((d.trigger&&d.trigger.why)?((/^(WAIT|NO SETUP)/i.test(d.trigger.why)?'':'NO SETUP: ')+d.trigger.why):'NO SETUP: no clear structure right now.');
   why=(String(why).match(/^.*?[.!?](?=\s|$)/)||[String(why)])[0];
-  if(sig!=='NO_TRADE'&&entry>0&&sl>0){const t15=tp15(sig,entry,sl);if(t15){tp=t15;d.tp=t15}}
+  if(sig!=='NO_TRADE'&&entry>0&&sl>0){sl=adrFix(sig,entry,sl,symv()||d.symbol||'');d.sl=sl;const t15=tp15(sig,entry,sl);if(t15){tp=t15;d.tp=t15}}
   {const k0=String(symv()||d.symbol||'Chart').toUpperCase().replace(/[^A-Z0-9].*$/,''),sd0=window.__scanD&&window.__scanD.sym===k0?window.__scanD:null,oc0=sd0?ordCtx(sd0):{px:null,tol:0};
    const fr=(sig!=='NO_TRADE'&&oc0.px)?pendFar(sig,entry,sl,oc0.px,sd0):'';if(fr){sig='NO_TRADE';why=fr}}
   const sym=symv()||d.symbol||'Chart';
@@ -1646,12 +1666,15 @@ const BOT=(function(){
   if(ls(K.ask))return;
   if(!window.Notification||!('serviceWorker' in navigator)){await askCard('ios');return}
   if(Notification.permission==='default')await askCard('allow');else ls(K.ask,'1')}
- async function regUpd(){try{
-  if(!window.Notification||!('serviceWorker' in navigator)||!('PushManager' in window))return;
-  if(Notification.permission==='default'&&!ls('ifx_updask')){ls('ifx_updask','1');await askCard('allow')}
-  if(Notification.permission!=='granted')return;
-  if(Date.now()-(+ls('ifx_subat')||0)<6*36e5)return;
-  const sub=await getSub();if(sub){await call('sub',{sub});ls('ifx_subat',String(Date.now()))}}catch(e){}}
+ async function regUpd(force){try{
+  if(!window.Notification||!('serviceWorker' in navigator)||!('PushManager' in window))return'This browser cannot show notifications. On iPhone, tap Share, Add to Home Screen, then open TEZMO PRO from the home screen.';
+  if(Notification.permission==='default'&&!ls(K.ask))await askCard('allow');
+  if(Notification.permission==='denied')return'Notifications are BLOCKED for this site. Tap the lock icon next to the web address, open Site settings, set Notifications to Allow, then reload the app.';
+  if(Notification.permission!=='granted')return'Notifications are not allowed yet. Tap Turn on notifications and choose Allow.';
+  if(!force&&Date.now()-(+ls('ifx_subat')||0)<6*36e5)return'Registered.';
+  const sub=await getSub();if(!sub)return'Could not create the phone subscription. Reload the app and try again.';
+  const j=await call('sub',{sub});ls('ifx_subat',String(Date.now()));return j&&j.push?'Registered. This phone will get update alerts.':'Server did not save the phone.'}
+  catch(e){return e&&(e.reason==='unknown'||e.status===400)?'The server file api/bot.js is the OLD version. Upload the new bot.js into the api folder on GitHub.':'Could not register this phone ('+(e&&(e.reason||e.message)||'error')+').'}}
  async function enablePush(){try{await Notification.requestPermission()}catch(e){}const sub=await getSub();if(sub){try{const j=await call('push',{sub});hasPush=!!j.push}catch(e){}}render()}
  async function start(silent){
   if(!window.__acc){if(!silent)toast('Request access first.');return}
@@ -1674,10 +1697,15 @@ const BOT=(function(){
   cb.onchange=()=>ls('ifx_pubon',cb.checked?'1':'0');
   sv.onclick=async()=>{const v=k.value.trim();if(v.length<8){msg.textContent='Type your admin token.';return}msg.textContent='Checking...';
    try{const j=await call('whoami',{},{'x-admin':v});if(!j.admin){msg.textContent='That admin token is not accepted.';return}ls('ifx_pubkey',v);k.value='';const st=await call('stats',{},{'x-admin':v});msg.textContent='Verified. '+st.active+' client(s) active now.'}catch(e){msg.textContent='Could not verify. Try again.'}};
-  const ub=el2('button','','Send update notification now'),um=el2('small','','');ub.type='button';
+  const dg=el2('small','',''),en=el2('button','','Turn on notifications on this phone'),ub=el2('button','','Send update notification now'),um=el2('small','','');en.type='button';ub.type='button';
+  const diag=async()=>{let srv='not reachable';try{const w=await call('whoami');srv=w&&w.srv?'updated':'OLD, upload bot.js into the api folder'}catch(e){}
+   let sw='unsupported';try{if('serviceWorker' in navigator)sw=(await navigator.serviceWorker.getRegistration('/sw.js'))?'running':'not running yet'}catch(e){}
+   dg.textContent='Check: app '+(typeof APP_VERSION!=='undefined'?APP_VERSION:'?')+' | server file: '+srv+' | notifications on this phone: '+(window.Notification?Notification.permission:'not supported')+' | background service: '+sw};
+  en.onclick=async()=>{um.textContent='Working...';try{if(window.Notification&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}um.textContent=await regUpd(true);diag()};
+  diag();
   ub.onclick=async()=>{const key=ls('ifx_pubkey');if(!key){um.textContent='Save your admin token first.';return}um.textContent='Sending...';
    try{const j=await call('announce',{v:(typeof APP_VERSION!=='undefined'?APP_VERSION:'v')},{'x-admin':key});um.textContent=j.phones?('Sent to '+j.pushed+' of '+j.phones+' phone(s)'+(j.failed?'; '+j.failed+' failed.':'.')):'0 phones have notifications on yet. Clients must open the app, tap Allow notifications, then try again.'}catch(e){um.textContent='Could not send. Check your admin token.'}};
-  box.append(k,sv,on,msg,ub,um)}
+  box.append(k,sv,on,msg,dg,en,ub,um)}
  function init(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&isOn())sync()});
   if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='signal')sync();if(e.data&&e.data.type==='update'){try{verCheck(true)}catch(x){}}});
@@ -2210,7 +2238,7 @@ async function resultCheck(){
         if(j&&j.found&&core&&String(src.text).includes(core))r.info={found:true,actual:String(j.actual).slice(0,20),forecast:j.forecast?String(j.forecast).slice(0,20):(e.forecast||null),previous:j.previous?String(j.previous).slice(0,20):(e.previous||null),surprise:/^(ABOVE|BELOW|INLINE)$/.test(j.surprise)?j.surprise:'UNKNOWN',usd:/^(STRONG|WEAK)$/.test(j.usd)?j.usd:'NEUTRAL',why:String(j.why||'').slice(0,200)}}}
     if(r.info&&r.info.found){
       const pr=await rsPrice(rel);r.res=rsDecide(r.info,pr&&pr.px,pr&&pr.open,pr&&pr.atr,mins);
-      if(r.res&&r.res.status==='SIGNAL'&&r.res.entry!=null&&r.res.sl!=null){const t15=tp15(r.res.dir,r.res.entry,r.res.sl);if(t15)r.res.tp=t15}
+      if(r.res&&r.res.status==='SIGNAL'&&r.res.entry!=null&&r.res.sl!=null){r.res.sl=adrFix(r.res.dir,r.res.entry,r.res.sl,'XAUUSD');const t15=tp15(r.res.dir,r.res.entry,r.res.sl);if(t15)r.res.tp=t15}
       if(r.res.status==='SIGNAL'&&!r.sigAt){r.sigAt=now;try{banner(r.res.dir,'XAUUSD',r.res.entry,r.res.sl,r.res.tp,null,{src:'News result',tf:r.tag})}catch(x){}}
       if(!r.learned){r.learned=1;const rec=(memGet()[k]||[]).find(x=>x.id===e.id),nz=v=>String(v||'').replace('_','');
         if(rec&&!rec.post){const ok=rec.surprise&&rec.surprise!=='UNCLEAR'&&r.info.surprise!=='UNKNOWN';memAdd(k,{id:e.id,actual:r.info.actual,post:1,realised:r.info.surprise,hit:ok?(nz(rec.surprise)===nz(r.info.surprise)?'HIT':'MISS'):'unknown'})}}}
@@ -2485,15 +2513,17 @@ renderUsdEng();
 const MAXN=20;
 const mtSleep=ms=>new Promise(r=>setTimeout(r,ms));
 const MT_URL='https://mt5.mtapi.io';
-const BROKER_LABELS={just:'JustMarkets'};
+const BROKER_LABELS={just:'JustMarkets',xm:'XM Global Markets',fxpro:'FxPro'};
 const rng=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
 const BROKERS={
-  just:{real:['JustMarkets-Live','JustMarkets-Live2','JustMarkets-Live3'],demo:['JustMarkets-Demo','JustMarkets-Demo2','JustMarkets-Demo3']}
+  just:{real:['JustMarkets-Live','JustMarkets-Live2','JustMarkets-Live3'],demo:['JustMarkets-Demo','JustMarkets-Demo2','JustMarkets-Demo3']},
+  xm:{real:['XMGlobal-MT5',...rng(1,10).map(n=>'XMGlobal-MT5 '+n)],demo:['XMGlobal-Demo']},
+  fxpro:{real:['FxPro-MT5','FxPro-MT5 Live02','FxPro-MT5 Live03','FxPro.Global-MT5','FxPro.Global-MT5 Live02'],demo:['FxPro-MT5 Demo']}
 };
 const ALIAS={BTCUSD:['BTCUSD','BITCOIN','XBTUSD'],ETHUSD:['ETHUSD','ETHEREUM'],XAUUSD:['XAUUSD','GOLD'],XAGUSD:['XAGUSD','SILVER'],US30:['US30','US30Cash','DJ30','WS30','DJI30','USA30'],NAS100:['NAS100','US100','US100Cash','USTEC','NDX100','USTECH100'],SPX500:['SPX500','US500','US500Cash','SP500'],GER40:['GER40','DE40','DAX40','GER30','DE30'],UK100:['UK100','FTSE100'],USOIL:['USOIL','WTI','XTIUSD','USOUSD']};
 const SUFS=['m','c','.pro','#','.a','.raw','_c','_x','_z','_i','.','+','-','.m','.c'];
 var MT={};try{MT=JSON.parse(ls('ifx_mt')||'{}')||{}}catch(e){MT={}}
-let mtSel={br:'just'};
+let mtSel={br:BROKERS[MT.br]?MT.br:'just'};
 const mtSave=()=>ls('ifx_mt',JSON.stringify({id:MT.id||'',br:MT.br||'',login:MT.login||'',server:MT.server||''}));
 const mtIsDemo=()=>/demo|trial/i.test(String(MT.server||''));
 const mtNum=v=>typeof v==='number'&&isFinite(v);
@@ -2573,13 +2603,31 @@ async function mtConnect(){
 $('mtgo').onclick=mtConnect;
 
 /* ---- account + positions ---- */
+const mtN=v=>typeof v==='number'&&isFinite(v)?v:(typeof v==='string'&&v.trim()!==''&&isFinite(+v)?+v:undefined);
+function mtInfo(j){j=j&&typeof j==='object'?j:{};const g=(...ks)=>{for(const k of ks){const v=mtN(j[k]);if(v!==undefined)return v}return undefined};
+  return{balance:g('balance','Balance'),equity:g('equity','Equity'),margin:g('margin','Margin'),freeMargin:g('freeMargin','FreeMargin','marginFree','margin_free'),marginLevel:g('marginLevel','MarginLevel','margin_level'),currency:j.currency||j.Currency||(MT.info&&MT.info.currency)||''}}
+/* reads the account again and again until the broker answers; a good reading is never replaced by an empty one; accounts and open trades are read separately */
 async function mtRefresh(){
   if(!MT.id)return;
-  try{
-    const [ai,ps]=await Promise.all([mtf('/AccountSummary'),mtf('/Positions')]);
-    MT.info=ai.json||{};MT.pos=Array.isArray(ps.json)?ps.json:[];MT.err='';
-  }catch(e){MT.err=e.message}
-  mtDraw();
+  if(window.__mtRef)return window.__mtRef;
+  window.__mtRef=(async()=>{
+    let err='';
+    for(let a=0;a<4;a++){
+      const [ai,ps]=await Promise.allSettled([mtf('/AccountSummary'),mtf('/Positions')]);
+      if(ps.status==='fulfilled')MT.pos=Array.isArray(ps.value.json)?ps.value.json:(MT.pos||[]);
+      if(ai.status==='fulfilled'){
+        const n=mtInfo(ai.value.json);
+        if(n.balance!==undefined||n.equity!==undefined){MT.info=n;err='';break}
+        err='The broker has not sent the balance yet. Trying again...';
+      }else{
+        err=(ai.reason&&ai.reason.message)||'Could not read the account.';
+        if(ai.reason&&ai.reason.status===401)break;
+      }
+      if(a<3)await new Promise(r=>setTimeout(r,1300));
+    }
+    MT.err=err;mtDraw();
+  })().finally(()=>{window.__mtRef=null});
+  return window.__mtRef;
 }
 const mtMoney=v=>mtNum(v)?v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'n/a';
 const mtBuy=p=>/buy|^0$/i.test(String(p.type));
@@ -2593,7 +2641,9 @@ function mtDraw(){
   const box=$('mtinfo');box.textContent='';
   [['Broker',BROKER_LABELS[MT.br]||'n/a'],['Server',MT.server||'not set'],['Login',MT.login||'n/a'],['Balance',mtMoney(i.balance)+' '+cur],['Equity',mtMoney(i.equity)+' '+cur],
    ['Margin used',mtMoney(i.margin)+' '+cur],['Free margin',mtMoney(i.freeMargin)+' '+cur],['Margin level',mtNum(i.marginLevel)?mtMoney(i.marginLevel)+'%':'n/a']].forEach(([n,v])=>{const d=el('div');d.append(el('span',n),el('strong',v));box.appendChild(d)});
-  if(MT.err){const w=el('div',null,'xmw bad');w.textContent=MT.err;w.style.gridColumn='1/-1';box.appendChild(w)}
+  if(MT.err){const w=el('div',null,'xmw bad');w.textContent=MT.err;w.style.gridColumn='1/-1';
+    if(/session expired|not connected/i.test(MT.err)){const rb=el('button','Reconnect (your details are kept, type only the password)','pri');rb.type='button';rb.style.marginTop='8px';rb.onclick=()=>mtToForm();w.appendChild(rb)}
+    box.appendChild(w)}
   const t=$('mtpos');t.textContent='';
   const pos=MT.pos||[];
   if(pos.length){
@@ -2616,17 +2666,22 @@ async function mtClose(p){
   }catch(e){alert('Could not close: '+e.message)}
 }
 $('mtrf').onclick=mtRefresh;
-$('mtdc').onclick=()=>{
-  if(!confirm('Disconnect from this device? Your open trades stay open at your broker, and nothing else changes at your broker.'))return;
-  const o=MT;try{mtf('/Disconnect').catch(()=>{})}catch(e){}MT={};ls('ifx_mt','');mtSel={br:'just'};
+function mtToForm(){
+  const o=MT;try{mtf('/Disconnect').catch(()=>{})}catch(e){}MT={};ls('ifx_mt','');mtSel={br:BROKERS[o.br]?o.br:'just'};
   $('mtkey').value=o.key||'';$('mtid').value=o.id||'';$('mtlogin').value=o.login||'';$('mtpw').value='';
   mtSt('');mtDrawPick();if(o.server)mtSetServer(o.server);mtDraw();
+}
+$('mtdc').onclick=()=>{
+  if(!confirm('Disconnect from this device? Your open trades stay open at your broker, and nothing else changes at your broker.'))return;
+  mtToForm();
 };
 $('mtlot').value=ls('ifx_lot')||'0.01';$('mtlot').onchange=()=>ls('ifx_lot',$('mtlot').value);
 $('mtone').checked=ls('ifx_one')!=='0';$('mtone').onchange=()=>ls('ifx_one',$('mtone').checked?'1':'0');
 $('mtkey').value=MT.key||'';$('mtid').value=MT.id||'';$('mtlogin').value=MT.login||'';
 function mtSetServer(sv){const s=$('mtsrv');if([...s.options].some(o=>o.value===sv))s.value=sv;else{s.value='__o';$('mtcs').value=sv}$('mtcw').hidden=s.value!=='__o'}
 setInterval(()=>{if(MT.id&&$('t-mt').classList.contains('on')&&!document.hidden)mtRefresh()},10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&MT.id)mtRefresh()});
+setInterval(()=>{if(MT.id&&!document.hidden)mtRefresh()},45000);
 window.mtOpen=()=>{if(MT.id)mtRefresh()};
 
 /* ---- symbols and prices (symbol list is not offered by the API, so probe live quotes) ---- */
@@ -2709,7 +2764,12 @@ async function mtPrice(bsym){
 }
 
 /* ---- execution log ---- */
-function mtLogGet(){try{return JSON.parse(ls('ifx_exec')||'[]')}catch(e){return []}}
+function mtLogGet(){   /* only today's orders (South Africa time); yesterday's are deleted */
+  let l=[];try{l=JSON.parse(ls('ifx_exec')||'[]')}catch(e){l=[]}if(!Array.isArray(l))l=[];
+  const d=dayKey(Date.now()),k=l.filter(x=>x&&x.t&&dayKey(x.t)===d);
+  if(k.length!==l.length){try{ls('ifx_exec',JSON.stringify(k.slice(0,60)))}catch(e){}}
+  return k}
+window.addEventListener('ifx-newday',()=>{try{mtDrawLog()}catch(e){}});
 function mtLogAdd(r){const l=mtLogGet();l.unshift(r);ls('ifx_exec',JSON.stringify(l.slice(0,60)));mtDrawLog()}
 function mtDrawLog(){
   const b=$('mtlog');b.textContent='';const l=mtLogGet();
@@ -2783,8 +2843,18 @@ function mtCheck(dir,entry,sl,tp){
   return '';
 }
 
-/* ===== one signal card for every source: symbol with pen, recommendation, trade suggestion (TP = 1.5 x risk), execute box ===== */
-function tp15(dir,entry,sl){entry=+entry;sl=+sl;if(!(entry>0&&sl>0&&entry!==sl))return null;const k=dir==='BUY'?1:-1;return +(entry+k*1.5*Math.abs(entry-sl)).toFixed(6)}
+/* ===== one signal card for every source: symbol with pen, recommendation, trade suggestion (ADR sized SL, TP = 2.5 x risk), execute box ===== */
+/* ADR sizing: the stop loss is kept between 10% and 20% of the instrument's average daily range, the take profit is 2.5 times that stop distance (tune the three numbers here) */
+const TP_RR=2.5,SL_MIN=.10,SL_MAX=.20;
+const ADRC=(()=>{try{return JSON.parse(localStorage.getItem('ifx_adr')||'{}')||{}}catch(e){return{}}})();
+function adrStore(sym,cs){try{const k=symKey(sym);if(!k||!cs||cs.length<8)return;const d=cs.slice(-14),a=d.reduce((t,x)=>t+(x.h-x.l),0)/d.length;if(a>0){ADRC[k]={a,t:Date.now()};localStorage.setItem('ifx_adr',JSON.stringify(ADRC))}}catch(e){}}
+function adrGet(sym){const r=ADRC[symKey(sym)];return r&&r.a>0?r.a:null}
+function adrFix(dir,entry,sl,sym){
+  const adr=adrGet(sym);entry=+entry;sl=+sl;
+  if(!(adr>0)||!(entry>0)||!(sl>0)||(dir!=='BUY'&&dir!=='SELL'))return sl;
+  const r=Math.min(SL_MAX*adr,Math.max(SL_MIN*adr,Math.abs(entry-sl)));
+  return +(dir==='BUY'?entry-r:entry+r).toFixed(6)}
+function tp15(dir,entry,sl){entry=+entry;sl=+sl;if(!(entry>0&&sl>0&&entry!==sl))return null;const k=dir==='BUY'?1:-1;return +(entry+k*TP_RR*Math.abs(entry-sl)).toFixed(6)}
 const symKey=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9].*$/,'');
 function bsymMap(){try{return JSON.parse(ls('ifx_bsym')||'{}')||{}}catch(e){return{}}}
 function bsymGet(sym){return bsymMap()[symKey(sym)]||''}
@@ -2804,7 +2874,7 @@ function symRow(sym){
     w.append(n,pen)};
   draw();return w}
 function sigPanel(o){
-  const dir=o.dir,sym=String(o.sym),entry=+o.entry,sl=+o.sl,tp=tp15(dir,entry,sl),ot=o.ot&&o.ot!=='MARKET'?o.ot:'';
+  const dir=o.dir,sym=String(o.sym),entry=+o.entry,sl=adrFix(o.dir,+o.entry,+o.sl,String(o.sym)),tp=tp15(dir,entry,sl),ot=o.ot&&o.ot!=='MARKET'?o.ot:'';
   const F=v=>{try{return fp(+v,sym)}catch(e){return fmtn(+v)}};
   const w=el('div',null,'spn');
   w.appendChild(symRow(sym));
@@ -2816,7 +2886,7 @@ function sigPanel(o){
   if(o.trend)w.appendChild(el('small','Trend: '+String(o.trend).slice(0,80),'spn-note'));
   w.appendChild(el('div','TRADE SUGGESTION','spn-lab'));
   [['Entry'+(ot?' ('+ot+')':''),F(entry)],['Stop Loss',F(sl)],['Take Profit',tp==null?'n/a':F(tp)]].forEach(([n,v])=>{const x=el('div',null,'spn-row');x.append(el('span',n),el('b',v));w.appendChild(x)});
-  w.appendChild(el('small','Take profit is 1.5 times the risk (1 : 1.5).','spn-note'));
+  w.appendChild(el('small','Stop loss and take profit are sized from the average daily range (ADR). Take profit is '+TP_RR+' times the risk.','spn-note'));
   if(ot)w.appendChild(el('p',orderNote(ot,F(entry)),'mut'));
   if(tp!=null)w.appendChild(execBox(dir,sym,entry,sl,tp,ot||'MARKET'));
   return w}
@@ -3780,7 +3850,7 @@ async function accCheck(manual){
  catch(e){const t=+ls('ifx_accok')||0;if(t&&Date.now()-t<72*36e5){window.__acc=true;gHide();return true}
   if(manual)gShow('Could not reach the server. Check your internet and try again.');return false}}
 if($('nks'))$('nks').onclick=()=>{const k=$('nk').value.trim(),m=$('nkm');if(k.length<20){m.textContent='Paste a valid key.';return}const g=/^gsk_/.test(k);ls(g?'ifx_grkey':'ifx_gkey',k);$(g?'grk':'gk').value=k;ls('ifx_sbd','');ls('ifx_nsq','');$('nk').value='';m.textContent='Saved. Now tap Re-run AI research in the economic calendar.'};
-const APP_VERSION='v71';let verAt=0;
+const APP_VERSION='v74';let verAt=0;
 async function verCheck(force){
  if(!/^https?:/.test(location.protocol)||(!force&&Date.now()-verAt<10*60e3))return;verAt=Date.now();
  try{const r=await fetch(location.origin+location.pathname+'?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}});
@@ -4010,7 +4080,12 @@ async function bqLoad(sym){
   const L=cs[cs.length-1];x.last=L;x.endAge=now-(L.t+T.per);x.fresh=x.endAge<=T.max;
   if(!x.fresh&&!closed)problems.push(T.tf+' candles are stale: last closed candle ended '+ago(x.endAge)+' ago')});
  if(live&&tfs.M15.last){const a=TZE.atr(tfs.M15.cs);if(Math.abs(q.px-tfs.M15.last.c)>8*a)problems.push('Quote '+q.px+' and the last M15 close '+tfs.M15.last.c+' are more than 8 ATR apart. The two feeds disagree')}
+ try{adrStore(sym,tfs.D1&&tfs.D1.cs)}catch(e){}
  return{sym,res,q,tfs,problems,live,closed,ms:Date.now()-t0}}
+/* make sure a recent average daily range is known for this symbol (loads only the daily candles, cached 6 hours) */
+window.adrEnsure=async function(sym){const k=symKey(sym);if(!k)return null;const r=ADRC[k];if(r&&Date.now()-r.t<6*36e5)return r.a;
+ try{const name=ls('ifx_bqn_'+k)||(BQ_ALIAS[k]||[k])[0],T=BQ_TF.find(x=>x.tf==='D1'),o=await bqCandles(name,T);adrStore(k,o.cs)}catch(e){}
+ return adrGet(k)};
 /* ---- 5b. Facts computed in code from real closed candles, so the AI reads numbers instead of doing arithmetic ---- */
 const emaLast=(c,n)=>{if(c.length<n)return null;let e=c.slice(0,n).reduce((s,x)=>s+x.c,0)/n;const k=2/(n+1);for(let i=n;i<c.length;i++)e+=k*(c[i].c-e);return e};
 function rsiLast(c,n=14){if(c.length<n+1)return null;let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i].c-c[i-1].c;if(d>0)g+=d;else l-=d}g/=n;l/=n;for(let i=n+1;i<c.length;i++){const d=c[i].c-c[i-1].c;g=(g*(n-1)+(d>0?d:0))/n;l=(l*(n-1)+(d<0?-d:0))/n}return l===0?100:100-100/(1+g/l)}
@@ -4469,6 +4544,7 @@ async function autoRun(sym,opt){opt=opt||{};if(!opt.silent&&aBusy)return;if(!opt
   D.q=q2;D.live=qLive(q2);D.closed=q2.state==='closed';
   let R=bqJudge(g,D);
   if(R.dir==='NO_TRADE'){const cg=bqCodeCand(D);if(cg){const R2=bqJudge(cg,D);if(R2.dir!=='NO_TRADE'){R2.pro.unshift('The AI said WAIT, but the code engine found a clean trend setup that passed every check.');R=R2}else R.con.push('Code engine also checked: '+(R2.con[0]||'no setup')+'')}}
+  if(R.dir!=='NO_TRADE'&&R.entry!=null&&R.sl!=null){R.sl=adrFix(R.dir,R.entry,R.sl,sym);const t=tp15(R.dir,R.entry,R.sl);if(t)R.tp=t}
   if(R.dir!=='NO_TRADE'&&D&&D.q){const fr=pendFar(R.dir,R.entry,R.sl,D.q.px,D);if(fr){R.dir='NO_TRADE';R.con=[fr].concat(R.con||[]);R.entry=null;R.sl=null;R.tp=null}}
   const ak='ifx_act_'+sym;let act=null,note='';try{act=JSON.parse(ls(ak)||'null')}catch(e){}
   const px=D.q.px,live0=act&&Date.now()-act.t<6*36e5&&(act.dir==='BUY'?px>act.sl&&px<act.tp:px<act.sl&&px>act.tp),flip=live0&&R.dir!=='NO_TRADE'&&R.dir!==act.dir,live=live0&&!flip;
@@ -4525,7 +4601,7 @@ ocShow=function(j,o){(async()=>{if(Date.now()>o.t+10*60e3)return;
   const it={sym,nm,dir:dir||'NO_TRADE',pr:call?+call.probability:ix?+ix.probability:null};
   if(!dir)it.why=call&&call.expired?'The levels were already hit before the open. Tap Predict for a fresh forecast.':call&&call.thin?call.why:'No clear direction.';
   else{if(call&&typeof call.sl==='number'){it.en=call.entry;it.sl=call.sl;it.tp=call.tp}else{const L=await quickLv(sym,dir).catch(()=>null);if(L){it.en=L.en;it.sl=L.sl;it.tp=L.tp}}
-   if(it.sl==null||!(+it.en>0)){it.dir='NO_TRADE';it.why='Live price data was not available.'}else{const t15=tp15(dir,it.en,it.sl);if(t15)it.tp=t15}}
+   if(it.sl==null||!(+it.en>0)){it.dir='NO_TRADE';it.why='Live price data was not available.'}else{try{await window.adrEnsure(sym)}catch(e){}it.sl=adrFix(dir,it.en,it.sl,sym);const t15=tp15(dir,it.en,it.sl);if(t15)it.tp=t15}}
   items.push(it)}
  ls('ifx_uocard',JSON.stringify({key:o.key,open:o.t,items}));
  items.forEach(it=>{if((it.dir==='BUY'||it.dir==='SELL')&&it.en!=null&&it.sl!=null&&it.tp!=null){const pk='ifx_uob_'+o.key+'_'+it.sym+it.dir;if(!ls(pk)){ls(pk,'1');try{banner(it.dir,it.sym,it.en,it.sl,it.tp,it.pr,{src:'US Open',tf:'US Open '+hm(o.t)+' SAST'})}catch(e){}}}});
@@ -4546,7 +4622,7 @@ setInterval(drawOpen,5000);
 setInterval(()=>{try{if(document.hidden||!unlocked()||ocBusy||Date.now()<(window.__aiQuotaUntil||0)||window.__aaRunning||document.getElementById('thumbs').classList.contains('scanning'))return;const o=nextOpen(),n=Date.now();if(o&&o.t-n<=60*60e3&&o.t-n>90e3){let l=null;try{l=JSON.parse(ls('ifx_olast')||'null')}catch(e){}if(!l||n-l.at>=(o.t-n<=15*60e3?60e3:5*60e3)){runOpen(false,true)}}}catch(e){}},60e3);try{const s=JSON.parse(ls('ifx_olast')||'null');if(s&&s.o)ocShow(s.j,s.o)}catch(e){}
 /* News: one card per high-impact USD event, from 30 min before until a minute after */
 const tagOf=t=>{t=String(t||'');return/non-?farm|NFP/i.test(t)?'NFP':/core cpi/i.test(t)?'CORE CPI':/\bCPI\b/i.test(t)?'CPI':/FOMC|fed(eral)? funds|rate decision/i.test(t)?'FOMC':/PPI/i.test(t)?'PPI':/PCE/i.test(t)?'PCE':/GDP/i.test(t)?'GDP':/retail/i.test(t)?'RETAIL SALES':/jobless/i.test(t)?'JOBLESS CLAIMS':t.toUpperCase().slice(0,24)},tried={},LR={};let evBusy=false,evPrev=null;
-async function evTick(){const box=$('evcard'),N=window.NEWSX;if(!N||!N.valid||evBusy)return;const now=Date.now();
+async function evTick(){const box=$('evcard'),N=window.NEWSX;if(!N||!N.valid||evBusy)return;try{await window.adrEnsure('XAUUSD')}catch(e){}const now=Date.now();
  const z=N.valid().filter(x=>x.country==='USD'&&/high|red/i.test(x.impact||'')).map(x=>({x,t:new Date(x.date).getTime()})).filter(q=>now>=q.t-30*60e3&&now<=q.t+10*60e3).sort((a,b)=>a.t-b.t)[0];
  if(!z){if(evPrev&&!evPrev.done){evPrev.done=1;const c=evPrev;hist({t:c.t-6e4,sym:c.tag+' (XAUUSD)',sig:c.dir,entry:null,sl:c.sl,tp:c.tp,conf:c.pr,out:c.dir==='NO_TRADE'?'none':'open'})}evPrev=null;box.hidden=true;return}
  const id='ifx_evc_'+z.t,tag=tagOf(z.x.title);let c=null;try{c=JSON.parse(ls(id)||'null')}catch(e){}
@@ -4564,7 +4640,7 @@ async function evTick(){const box=$('evcard'),N=window.NEWSX;if(!N||!N.valid||ev
   c={t:z.t,tag,dir,pr:cf,lv:Date.now(),act:hasAct?1:0,why};
   if(dir!=='NO_TRADE'&&hasAct&&window.macroSnap){try{const m=await window.macroSnap(),g=m.GOLD&&m.GOLD.pct,d=m.DXY&&m.DXY.pct;const gu=g!=null&&Math.abs(g)>=.25&&(g>0?'BUY':'SELL')!==dir,du=d!=null&&Math.abs(d)>=.15&&(d>0?'SELL':'BUY')!==dir;if(gu&&du){c.dir=dir='NO_TRADE';c.why='Fundamental/price divergence: gold and the dollar are both moving against this call. Avoid immediate entry.'}}catch(e){}}
   if(dir!=='NO_TRADE'){await refresh(c,'XAUUSD');if(c.sl==null){c.dir='NO_TRADE';c.why='Live gold price data was not available.'}}
-  if(c.dir!=='NO_TRADE'&&c.en!=null&&c.sl!=null){const t15=tp15(c.dir,c.en,c.sl);if(t15)c.tp=t15}
+  if(c.dir!=='NO_TRADE'&&c.en!=null&&c.sl!=null){c.sl=adrFix(c.dir,c.en,c.sl,'XAUUSD');const t15=tp15(c.dir,c.en,c.sl);if(t15)c.tp=t15}
   if(c.dir!=='NO_TRADE'&&c.en!=null&&c.sl!=null&&c.tp!=null){const pk='ifx_evpub_'+z.t+c.dir;if(!ls(pk)){ls(pk,'1');try{banner(c.dir,'XAUUSD',c.en,c.sl,c.tp,c.pr,{src:'News prediction',tf:tag})}catch(e){}}}
   ls(id,JSON.stringify(c))}catch(e){}evBusy=false}
  if(c){evPrev=Object.assign(evPrev&&evPrev.t===c.t?evPrev:{},c);cardHtml(box,tag,hm(z.t-6e4),c,'XAUUSD')}}
@@ -5225,9 +5301,9 @@ const _s=show;show=function(d){_s.apply(this,arguments);try{
 home();
 })();
 
-/* every signal banner (Scanner, Auto analyze, Auto watch, US Open) uses TP = 1.5 x risk */
+/* every signal banner (Scanner, Auto analyze, Auto watch, US Open, News) uses the ADR sized SL and TP = 2.5 x risk */
 {const _bTP=banner;banner=function(sig,sym,entry,sl,tp){
-  try{if((sig==='BUY'||sig==='SELL')&&+entry>0&&+sl>0){const t=tp15(sig,entry,sl);if(t){arguments[4]=t;tp=t}}}catch(e){}
+  try{if((sig==='BUY'||sig==='SELL')&&+entry>0&&+sl>0){sl=adrFix(sig,entry,sl,sym);arguments[3]=sl;const t=tp15(sig,entry,sl);if(t){arguments[4]=t;tp=t}}}catch(e){}
   return _bTP.apply(this,arguments)}}
 </script>
 </body></html>
