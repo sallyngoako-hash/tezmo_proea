@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="v74"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
+<html lang="en"><head><meta name="app-version" content="v75"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TEZMO PRO EA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TEZMO PRO EA">
@@ -1698,19 +1698,19 @@ const BOT=(function(){
   sv.onclick=async()=>{const v=k.value.trim();if(v.length<8){msg.textContent='Type your admin token.';return}msg.textContent='Checking...';
    try{const j=await call('whoami',{},{'x-admin':v});if(!j.admin){msg.textContent='That admin token is not accepted.';return}ls('ifx_pubkey',v);k.value='';const st=await call('stats',{},{'x-admin':v});msg.textContent='Verified. '+st.active+' client(s) active now.'}catch(e){msg.textContent='Could not verify. Try again.'}};
   const dg=el2('small','',''),en=el2('button','','Turn on notifications on this phone'),ub=el2('button','','Send update notification now'),um=el2('small','','');en.type='button';ub.type='button';
-  const diag=async()=>{let srv='not reachable';try{const w=await call('whoami');srv=w&&w.srv?'updated':'OLD, upload bot.js into the api folder'}catch(e){}
+  const diag=async()=>{let srv='not reachable';try{const w=await call('whoami');srv=w&&w.srv?'updated':'older version (alerts still work; upload the newest bot.js into the api folder to remove this)'}catch(e){}
    let sw='unsupported';try{if('serviceWorker' in navigator)sw=(await navigator.serviceWorker.getRegistration('/sw.js'))?'running':'not running yet'}catch(e){}
-   dg.textContent='Check: app '+(typeof APP_VERSION!=='undefined'?APP_VERSION:'?')+' | server file: '+srv+' | notifications on this phone: '+(window.Notification?Notification.permission:'not supported')+' | background service: '+sw};
+   dg.textContent='Check: app '+(window.__APPV||'?')+' | server file: '+srv+' | notifications on this phone: '+(window.Notification?Notification.permission:'not supported')+' | background service: '+sw};
   en.onclick=async()=>{um.textContent='Working...';try{if(window.Notification&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}um.textContent=await regUpd(true);diag()};
   diag();
   ub.onclick=async()=>{const key=ls('ifx_pubkey');if(!key){um.textContent='Save your admin token first.';return}um.textContent='Sending...';
-   try{const j=await call('announce',{v:(typeof APP_VERSION!=='undefined'?APP_VERSION:'v')},{'x-admin':key});um.textContent=j.phones?('Sent to '+j.pushed+' of '+j.phones+' phone(s)'+(j.failed?'; '+j.failed+' failed.':'.')):'0 phones have notifications on yet. Clients must open the app, tap Allow notifications, then try again.'}catch(e){um.textContent='Could not send. Check your admin token.'}};
+   try{const j=await call('announce',{v:(window.__APPV||'v')},{'x-admin':key});um.textContent=j.phones?('Sent to '+j.pushed+' of '+j.phones+' phone(s)'+(j.failed?'; '+j.failed+' failed.':'.')):'0 phones have notifications on yet. Clients must open the app, tap Allow notifications, then try again.'}catch(e){um.textContent='Could not send. Check your admin token.'}};
   box.append(k,sv,on,msg,dg,en,ub,um)}
  function init(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&isOn())sync()});
   if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='signal')sync();if(e.data&&e.data.type==='update'){try{verCheck(true)}catch(x){}}});
  /* tell the server which version this phone runs; the server announces a new version to every phone once */
- async function relCheck(){try{if(!window.__acc||!ls('ifx_acc_email')||!ls('ifx_dev')||typeof APP_VERSION==='undefined')return;if(ls('ifx_rel')===APP_VERSION)return;const j=await call('release',{v:APP_VERSION});if(j&&j.ok&&!j.wait)ls('ifx_rel',APP_VERSION)}catch(e){}}
+ async function relCheck(){try{if(!window.__acc||!ls('ifx_acc_email')||!ls('ifx_dev')||!window.__APPV)return;if(ls('ifx_rel')===window.__APPV)return;const j=await call('release',{v:window.__APPV});if(j&&j.ok&&!j.wait)ls('ifx_rel',window.__APPV)}catch(e){}}
  setTimeout(relCheck,9000);setTimeout(relCheck,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(relCheck,3000)});
   const o=J(K.last,null);if(isOn()&&o){lastRec=o;isLatest=true}
   render();
@@ -3850,7 +3850,7 @@ async function accCheck(manual){
  catch(e){const t=+ls('ifx_accok')||0;if(t&&Date.now()-t<72*36e5){window.__acc=true;gHide();return true}
   if(manual)gShow('Could not reach the server. Check your internet and try again.');return false}}
 if($('nks'))$('nks').onclick=()=>{const k=$('nk').value.trim(),m=$('nkm');if(k.length<20){m.textContent='Paste a valid key.';return}const g=/^gsk_/.test(k);ls(g?'ifx_grkey':'ifx_gkey',k);$(g?'grk':'gk').value=k;ls('ifx_sbd','');ls('ifx_nsq','');$('nk').value='';m.textContent='Saved. Now tap Re-run AI research in the economic calendar.'};
-const APP_VERSION='v74';let verAt=0;
+const APP_VERSION='v75';window.__APPV=APP_VERSION;let verAt=0;
 async function verCheck(force){
  if(!/^https?:/.test(location.protocol)||(!force&&Date.now()-verAt<10*60e3))return;verAt=Date.now();
  try{const r=await fetch(location.origin+location.pathname+'?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}});
