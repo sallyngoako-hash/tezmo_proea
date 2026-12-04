@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="v76"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
+<html lang="en"><head><meta name="app-version" content="v77"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TEZMO PRO EA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TEZMO PRO EA">
@@ -2516,7 +2516,7 @@ const mtSleep=ms=>new Promise(r=>setTimeout(r,ms));
    Owner note: this points at a free Cloudflare "quick tunnel" to one PC, so it only works while that PC is on, Docker is
    running, and its cloudflared window stays open. A quick-tunnel address also changes every time that window is restarted,
    so update this line (and redeploy) whenever that happens, until it's replaced with a permanent Cloudflare Tunnel address. */
-const MT_URL='https://fish-folding-hull-muslim.trycloudflare.com';
+const MT_URL='https://keno-cent-donated-dee.trycloudflare.com';
 const BROKER_LABELS={just:'JustMarkets',xm:'XM Global Markets',fxpro:'FxPro'};
 const rng=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
 const BROKERS={
@@ -3854,7 +3854,7 @@ async function accCheck(manual){
  catch(e){const t=+ls('ifx_accok')||0;if(t&&Date.now()-t<72*36e5){window.__acc=true;gHide();return true}
   if(manual)gShow('Could not reach the server. Check your internet and try again.');return false}}
 if($('nks'))$('nks').onclick=()=>{const k=$('nk').value.trim(),m=$('nkm');if(k.length<20){m.textContent='Paste a valid key.';return}const g=/^gsk_/.test(k);ls(g?'ifx_grkey':'ifx_gkey',k);$(g?'grk':'gk').value=k;ls('ifx_sbd','');ls('ifx_nsq','');$('nk').value='';m.textContent='Saved. Now tap Re-run AI research in the economic calendar.'};
-const APP_VERSION='v76';window.__APPV=APP_VERSION;let verAt=0;
+const APP_VERSION='v77';window.__APPV=APP_VERSION;let verAt=0;
 async function verCheck(force){
  if(!/^https?:/.test(location.protocol)||(!force&&Date.now()-verAt<10*60e3))return;verAt=Date.now();
  try{const r=await fetch(location.origin+location.pathname+'?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}});
