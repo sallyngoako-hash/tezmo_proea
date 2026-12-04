@@ -1831,12 +1831,169 @@ You are a senior macro analyst with Google Search. POST-RELEASE MODE: these even
 ${SYS_RULES}
 If the actual cannot be verified, set actual=null and insufficient=true. Do not guarantee a direction.
 Reply with ONLY a JSON array, one object per event in order: [{"idx":n,"actual":string|null,"consensus":string|null,"previous":string|null,"revisions":string|null,"surprise":"ABOVE|BELOW|IN_LINE|UNCLEAR","surprise_text":string,"interpretation":string,"bias":{"currency":"USD","direction":"STRONG|WEAK|NEUTRAL","why":string},"pairs":[{"pair":string,"effect":string}],"confidence":{"level":"LOW|MEDIUM|HIGH","reasons":string},"evidence":[{"claim":string,"type":"FACT|CONSENSUS|ESTIMATE|ASSUMPTION","url":string|null}],"sources":[{"title":string,"url":string}],"insufficient":boolean}]`;
-function cleanAn(o,mode){
+/*CAL2-BEGIN: AI economic calendar upgrade engine (pure logic, no DOM, unit-tested) */
+const CAL2=(function(){
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const str=(v,n)=>v==null?'':String(v).slice(0,n||300);
+const arr=(a,n)=>Array.isArray(a)?a.slice(0,n||8):[];
+const sarr=(a,n,m)=>arr(a,n).map(x=>str(x,m||240)).filter(Boolean);
+const num=v=>{if(v==null)return null;const m=String(v).replace(/,/g,'').match(/-?\d+(\.\d+)?/);return m?parseFloat(m[0]):null};
+/* ---- probabilities: exact 100, floor, shrink toward the event's own historical base rate ---- */
+function normProbs(q,hist,opt){
+  if(!q)return null;let b=+q.beat,i=+q.inline,m=+q.miss;
+  if(![b,i,m].every(x=>isFinite(x)&&x>=0))return null;const t=b+i+m;if(t<=0)return null;
+  let p=[b/t,i/t,m/t];const raw=p.slice();
+  const H=arr(hist,12).filter(h=>/^(BEAT|MISS|IN_LINE)$/.test(String(h&&h.result||'').toUpperCase()));
+  if(H.length>=6){const c=[0,0,0];H.forEach(h=>{const r=String(h.result).toUpperCase();c[r==='BEAT'?0:r==='IN_LINE'?1:2]++});const base=c.map(x=>x/H.length),w=opt&&opt.shrink!=null?opt.shrink:.2;p=p.map((x,k)=>(1-w)*x+w*base[k])}
+  const fl=opt&&opt.floor!=null?opt.floor:.03;p=p.map(x=>Math.max(fl,x));const s=p.reduce((x,y)=>x+y,0);p=p.map(x=>x/s);
+  /* largest remainder so the three whole numbers add to exactly 100 */
+  const f=p.map(x=>x*100),fl2=f.map(Math.floor);let rem=100-fl2.reduce((x,y)=>x+y,0);
+  f.map((x,k)=>[x-Math.floor(x),k]).sort((a,b)=>b[0]-a[0]).forEach(([_,k])=>{if(rem>0){fl2[k]++;rem--}});
+  const r2=raw.map(x=>x*100),rf=r2.map(Math.round);let d=100-rf.reduce((x,y)=>x+y,0);rf[rf.indexOf(Math.max(...rf))]+=d;
+  return{beat:fl2[0],inline:fl2[1],miss:fl2[2],raw:{beat:rf[0],inline:rf[1],miss:rf[2]},adjusted:H.length>=6}}
+/* ---- sources: retrieved / verified / distinct publishers (host based, www stripped) ---- */
+const host=u=>{try{return new URL(String(u)).hostname.replace(/^www\./,'').toLowerCase()}catch(e){return''}};
+function srcStat(sources,feeds){
+  const S=arr(sources,60),F=arr(feeds,20),pubs=new Set(S.map(s=>host(s&&s.url)).filter(Boolean));
+  const vSrc=new Set(F.filter(f=>f&&f.v&&f.sn!=null&&f.sn>0).map(f=>f.sn));
+  const vPub=new Set(F.filter(f=>f&&f.v&&f.u).map(f=>host(f.u)).filter(Boolean));
+  const snap=F.some(f=>f&&f.v&&f.sn===0);
+  return{retrieved:S.length,publishers:pubs.size,verifiedInputs:F.filter(f=>f&&f.v).length,independentSources:vSrc.size+(snap?1:0),verifiedPublishers:vPub.size+(snap?1:0)}}
+/* ---- freshness of the gathered sources ---- */
+function freshness(at,now){
+  let t=null;if(typeof at==='number'&&isFinite(at))t=at<1e11?at*1000:at;else if(at){const p=Date.parse(at);if(!isNaN(p))t=p}
+  if(t==null)return{state:'UNKNOWN',ageMin:null};const m=Math.max(0,Math.round((now-t)/6e4));
+  return{state:m<=45?'LIVE':m<=180?'RECENT':'STALE',ageMin:m,at:t}}
+/* ---- one feed's weight: relevance x verification x recency x de-duplication ---- */
+function recOf(f,now){let rec=.7;if(f&&f.d){const ms=Date.parse(f.d);if(!isNaN(ms)){const dd=(now-ms)/864e5;rec=dd<=7?1:dd<=30?.85:dd<=90?.6:.4}}return rec}
+function feedWeights(feeds,now){
+  const cnt={};feeds.forEach(f=>{if(f.v&&f.sn!=null&&f.sn>0)cnt[f.sn]=(cnt[f.sn]||0)+1});
+  return feeds.map(f=>{
+    const rec=recOf(f,now);
+    const dup=f.v&&f.sn>0?1/cnt[f.sn]:1;return clamp(f.w,1,5)*(f.v?1:.3)*rec*dup})}
+const sgnUsd=l=>l==='USD_STRONG'?1:l==='USD_WEAK'?-1:0;
+const sgnGold=g=>g==='BULLISH'?1:g==='BEARISH'?-1:0;
+/* what does a BEAT mean for the dollar? (unemployment rate / claims: a higher number is weak) */
+function beatSign(a,k){const b=a&&a.beat_usd;if(b==='USD_STRONG')return 1;if(b==='USD_WEAK')return-1;if(b==='AMBIGUOUS')return 0;return(k==='NFP'||k==='CPI'||k==='PPI'||k==='PMI')?1:0}
+/* ---- calibration statistics from the app's own stored, resolved forecasts ---- */
+function calStats(recs){
+  const R=arr(recs,40).filter(r=>r&&r.pb!=null&&r.pi!=null&&r.pm!=null&&/^(ABOVE|BELOW|IN_LINE)$/.test(String(r.realised||'').replace('INLINE','IN_LINE')));
+  const n=R.length,out={n,econAcc:null,brier:null,logloss:null,uniformBrier:2/3,mktN:0,mktAcc:null};
+  if(n){let br=0,ll=0,hit=0;R.forEach(r=>{const o=String(r.realised).replace('INLINE','IN_LINE'),y=[o==='ABOVE'?1:0,o==='IN_LINE'?1:0,o==='BELOW'?1:0],p=[r.pb/100,r.pi/100,r.pm/100];
+    br+=p.reduce((s,x,k)=>s+(x-y[k])**2,0);ll+=-Math.log(Math.max(1e-6,p[y.indexOf(1)]));hit+=p.indexOf(Math.max(...p))===y.indexOf(1)?1:0});
+    out.brier=+(br/n).toFixed(3);out.logloss=+(ll/n).toFixed(3);out.econAcc=+(hit/n).toFixed(3)}
+  const M=arr(recs,40).filter(r=>r&&(r.mkt_hit==='HIT'||r.mkt_hit==='MISS'));out.mktN=M.length;if(M.length)out.mktAcc=+(M.filter(r=>r.mkt_hit==='HIT').length/M.length).toFixed(3);
+  out.calibrated=n>=10&&out.brier<out.uniformBrier&&out.econAcc>=.5;return out}
+const calLabel=s=>!s||!s.n?'No resolved forecasts yet: confidence is an uncalibrated AI estimate.':s.n<10?'Only '+s.n+' resolved forecast'+(s.n>1?'s':'')+' so far (need 10): confidence is an uncalibrated AI estimate.':'Based on '+s.n+' resolved forecasts: economic outcome hit rate '+Math.round(s.econAcc*100)+'%, Brier '+s.brier+' (a uniform guess scores '+(2/3).toFixed(3)+'; lower is better)'+(s.mktN?'; market direction hit rate '+Math.round(s.mktAcc*100)+'% over '+s.mktN:'')+'.';
+/* ---- the decision: ONE evidence vote (the verified feeds); everything else is a check, never a second vote ---- */
+function decide(a,old,nos,ctx){
+  const now=ctx.now,F=arr(a.feeds,14),k=ctx.tag,W=feedWeights(F,now);
+  const usdF=F.map((f,i)=>({f,w:W[i]})).filter(x=>x.f.cat!=='GOLD'&&sgnUsd(x.f.l)!==undefined);
+  let sw=0,ss=0;usdF.forEach(x=>{sw+=x.w;ss+=sgnUsd(x.f.l)*x.w});const usd=sw>0?ss/sw:0;
+  const nv=F.filter(f=>f.v).length,st=srcStat(a.srcList||[],F);
+  /* outcome tilt: a CROSS-CHECK only (derived from the same evidence), never added as a vote */
+  const bs=beatSign(a,k),tilt=a.prob&&bs?bs*(a.prob.beat-a.prob.miss)/100:null;
+  const tiltConflict=tilt!=null&&Math.abs(tilt)>=.15&&Math.abs(usd)>=.1&&Math.sign(tilt)!==Math.sign(usd);
+  const tiltAgree=tilt!=null&&Math.abs(tilt)>=.1&&Math.abs(usd)>=.1&&Math.sign(tilt)===Math.sign(usd);
+  const inl=a.prob?a.prob.inline/100:.3,muted=1-.4*inl;
+  let usdAdj=usd*muted*(tiltConflict?.6:1);
+  /* gold: derived from the USD view + gold-only evidence (real yields, safe haven, central-bank demand...). Not a separate vote on the AI's own gold label. */
+  const gF=F.map((f,i)=>({f,w:W[i]})).filter(x=>x.f.cat==='GOLD'&&x.f.gl&&x.f.gl!=='NEUTRAL');
+  let gw=0,gs=0;gF.forEach(x=>{gw+=x.w;gs+=sgnGold(x.f.gl)*x.w});const gOnly=gw>0?gs/gw:0,hasG=gw>0;
+  const goldRaw=hasG?-usdAdj*.65+gOnly*.35:-usdAdj*.8;
+  /* stability across passes, only comparing runs made by this same engine */
+  const prev=((old&&old.calc&&old.calc.v===2&&old.calc.runsArr)||[]).filter(r=>now-r.t<12*36e5);
+  const runsArr=prev.concat([{t:now,s:+goldRaw.toFixed(3),u:+usd.toFixed(3),pb:a.prob?a.prob.beat:null,pm:a.prob?a.prob.miss:null}]).slice(-8);
+  let bw=0,bs2=0;runsArr.slice().reverse().forEach((r,i)=>{const w=Math.pow(.7,i);bw+=w;bs2+=r.s*w});const bl=bs2/bw,edge=Math.abs(bl),cand=bl>0?'BUY':'SELL';
+  const stable=runsArr.length<2?null:runsArr.every(r=>Math.sign(r.s)===Math.sign(bl)&&Math.abs(r.s-bl)<=.25);
+  const pd=old&&old.calc&&old.calc.dir,need=(pd==='BUY'||pd==='SELL')&&pd!==cand?.2:.12;
+  let opp=0;usdF.forEach(x=>{const sg=sgnUsd(x.f.l);if(sg&&Math.sign(usd)===-sg)opp+=x.w});opp=sw>0?opp/sw:0;
+  /* confidence: points from evidence QUALITY, not from the size of the score */
+  let pts=0;const why=[];
+  if(st.independentSources>=8)pts+=2;else if(st.independentSources>=5)pts+=1;
+  if(st.verifiedPublishers>=5)pts+=1;
+  if(opp<.2)pts+=2;else if(opp<.35)pts+=1;
+  if(edge>=.35)pts+=2;else if(edge>=.2)pts+=1;
+  if(stable===true)pts+=1;if(stable===false)pts-=2;
+  if(a.fresh&&a.fresh.state==='LIVE')pts+=1;
+  let rw=0,rs=0;F.forEach(f=>{rw+=clamp(f.w,1,5);rs+=clamp(f.w,1,5)*recOf(f,now)});const avgRec=rw>0?rs/rw:0;if(avgRec<.6)pts-=2;else if(avgRec<.8)pts-=1;
+  if(tiltAgree)pts+=1;if(tiltConflict)pts-=2;
+  if(!a.consensus)pts-=1;if(!hasG)pts-=1;
+  let level=pts>=8?'HIGH':pts>=4?'MEDIUM':'LOW';
+  const lv={LOW:0,MEDIUM:1,HIGH:2},aiL=a.conf&&a.conf.level||'LOW';if(lv[aiL]<lv[level])level=aiL;
+  const cs=ctx.stats||calStats([]);let note='';
+  if(level==='HIGH'&&!cs.calibrated){level='MEDIUM';note=' HIGH is withheld until at least 10 resolved forecasts show real hit-rate and Brier skill.'}
+  const cf=level==='HIGH'?66+Math.min(6,pts-8):level==='MEDIUM'?52+Math.min(12,Math.max(0,pts-4)*3):35+Math.max(0,Math.min(12,pts+2)*1);
+  /* gates: no signal when the inputs cannot support one */
+  let dir=cand,reason='';
+  const fr=a.fresh&&a.fresh.state;
+  if(nos){dir='NO_TRADE';reason='No live web search, so no signal.'}
+  else if(fr==='STALE'){dir='NO_TRADE';reason='The gathered sources are '+Math.round((a.fresh.ageMin||0)/60)+' h old, too old for a live signal.'}
+  else if(nv<4){dir='NO_TRADE';reason='Only '+nv+' verified inputs, not enough for a signal.'}
+  else if(st.independentSources<3){dir='NO_TRADE';reason='Only '+st.independentSources+' independent verified sources.'}
+  else if(!a.consensus&&k!=='FOMC'){dir='NO_TRADE';reason='No verified consensus, so the size of any surprise cannot be judged.'}
+  else if(opp>.40){dir='NO_TRADE';reason='The verified evidence is split ('+Math.round(opp*100)+'% of the weight points the other way).'}
+  else if(tiltConflict&&edge<.3){dir='NO_TRADE';reason='The evidence points one way but the beat/miss probabilities point the other. Mixed picture.'}
+  else if(edge<need){dir='NO_TRADE';reason=(need>.1?'The evidence flipped between runs and is not strong enough to reverse the earlier call.':'The evidence is balanced.')}
+  const sum='USD evidence '+(usd>0?'+':'')+usd.toFixed(2)+' ('+nv+' verified of '+F.length+' inputs, '+st.independentSources+' independent sources, '+st.verifiedPublishers+' publishers); outcome check '+(tilt==null?'n/a':tiltConflict?'DISAGREES':tiltAgree?'agrees':'neutral')+'; gold-specific evidence '+(hasG?'yes':'none found')+'; '+runsArr.length+' pass'+(runsArr.length>1?'es':'')+(stable===false?' (unstable)':stable?' (stable)':'')+'.';
+  const finalWhy=(reason?reason+' ':'')+sum+note;
+  const usdDir=Math.abs(usdAdj)<.1?'NEUTRAL':usdAdj>0?'STRONG':'WEAK';
+  return{v:2,dir,cf:Math.round(cf),level,cfKind:cs.calibrated?'HISTORICAL':'UNCALIBRATED',score:+bl.toFixed(3),edge:+edge.toFixed(3),usdScore:+usd.toFixed(3),usdDir,runs:runsArr.length,runsArr,nf:F.length,nv,why:finalWhy,
+    parts:{recency:+avgRec.toFixed(2),usd:+usd.toFixed(3),muted:+muted.toFixed(2),tilt:tilt==null?null:+tilt.toFixed(2),tiltConflict,goldOnly:hasG?+gOnly.toFixed(2):null,opp:+opp.toFixed(2),pts,stable},src:st}}
+/* ---- sanitising the extra AI fields (all optional, all capped) ---- */
+const U=v=>/^(UP|DOWN|MIXED|UNCLEAR)$/i.test(v)?String(v).toUpperCase():'UNCLEAR';
+const L3=v=>/^(LOW|MEDIUM|HIGH)$/i.test(v)?String(v).toUpperCase():'LOW';
+const ACT=v=>/^(BUY|SELL)$/i.test(v)?String(v).toUpperCase():'NO_TRADE';
+const INS=['USD','DXY','XAUUSD','EURUSD','GBPUSD','USDJPY','US30','NAS100','SPX500'];
+const insName=v=>{const s=String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(s==='SPX'||s==='SP500'||s==='SANDP500'||s==='SPX500')return'SPX500';if(s==='GOLD')return'XAUUSD';if(s==='NASDAQ'||s==='NASDAQ100')return'NAS100';if(s==='DOW'||s==='DJIA')return'US30';return INS.includes(s)?s:''};
+function cleanExt(o,mode){
+  o=o||{};const x={};
+  const ec=o.eco||{};x.eco={basis:str(ec.basis,400),status:/^(INDEPENDENT|CONSENSUS_ONLY|INSUFFICIENT)$/i.test(ec.status)?String(ec.status).toUpperCase():'',surprise_size:str(ec.expected_surprise,160),for:sarr(ec.evidence_for,5),against:sarr(ec.evidence_against,5)};
+  x.beat_usd=/^(USD_STRONG|USD_WEAK|AMBIGUOUS)$/i.test(o.beat_usd)?String(o.beat_usd).toUpperCase():'';
+  x.market=arr(o.market,12).map(m=>({i:insName(m&&m.instrument),dir:U(m&&m.direction),cond:str(m&&m.conditional,260),lv:L3(m&&m.confidence)})).filter(m=>m.i);
+  x.decisions=arr(o.decisions,12).map(d=>({i:insName(d&&d.instrument),act:ACT(d&&d.action),lv:L3(d&&d.confidence),why:str(d&&d.reason,300),pro:sarr(d&&d.supporting,3,200),con:sarr(d&&d.conflicting,3,200),inval:str(d&&d.invalidation,240),entry:str(d&&d.entry_conditions,240)})).filter(d=>d.i);
+  const mp=o.monetary||{};x.mon={fed:str(mp.fed_expectations,360),rate:str(mp.rate_expectations,300),y2:str(mp.us2y,80),y10:str(mp.us10y,80),dxy:str(mp.dxy,120),cb:str(mp.central_bank_commentary,360),pricing:str(mp.priced_in_evidence,300)};
+  x.reactions=arr(o.hist_reactions,12).map(r=>({rel:str(r&&r.release,30),sur:str(r&&r.surprise,60),dxy:str(r&&r.dxy,40),gold:str(r&&r.xauusd,40),y2:str(r&&r.us2y,30),y10:str(r&&r.us10y,30),eur:str(r&&r.eurusd,30),jpy:str(r&&r.usdjpy,30),us30:str(r&&r.us30,30),nas:str(r&&r.nas100,30),note:str(r&&r.note,200),measured:r&&r.measured===true&&!!(r.dxy||r.xauusd||r.us10y)}));
+  const cf=o.conflicts||{};x.conf2={mixed:cf.mixed===true,summary:str(cf.summary,500),key:str(cf.most_important_inputs,300)};
+  const un=o.uncertainty||{};x.unc={missing:sarr(un.missing_data,6),distort:sarr(un.distortions,4),inval:sarr(un.invalidators,4)};
+  const pa=o.post_analysis||{};x.post_rx={initial:str(pa.initial_reaction,300),final:str(pa.final_direction,300),reversal:str(pa.reversal,200),vs_ai:str(pa.vs_ai_estimate,300),why:str(pa.why_right_or_wrong,400),econ_correct:typeof pa.economic_forecast_correct==='boolean'?pa.economic_forecast_correct:null,mkt_correct:typeof pa.market_forecast_correct==='boolean'?pa.market_forecast_correct:null,yields:str(pa.yields,200),equities:str(pa.equities,200)};
+  x.priced2={expect:str(o.market_expects,300),surprise_needs:str(o.surprise_needs,300)};
+  return x}
+/* ---- eco echo check: does the "AI estimate" merely repeat the consensus? ---- */
+function echo(a){const e=num(a.expected&&a.expected.value),c=num(a.consensus);return e!=null&&c!=null&&e===c&&!(a.eco&&a.eco.basis)}
+/* ---- memory record merge: the pre-release prediction is frozen once the release time has passed ---- */
+const FROZEN=['id','date','title','forecast','previous','cons','prev_rev','dir','cf','level','score','surprise','predicted','runs','pb','pi','pm','usd','ts','first_ts','rel','nsrc','nver','npub'];
+function mergeRec(old,rec,now){
+  if(!old){const n=Object.assign({},rec);if(n.ts&&!n.first_ts)n.first_ts=n.ts;return n}
+  const frozen=old.post||(old.rel&&now>=old.rel);const out=Object.assign({},old);
+  Object.keys(rec).forEach(k=>{if(frozen&&FROZEN.includes(k))return;out[k]=rec[k]});
+  if(!out.first_ts&&old.ts)out.first_ts=old.ts;if(!old.first_ts&&rec.ts&&!frozen)out.first_ts=old.ts||rec.ts;return out}
+/* ---- gold reaction measured from our own candles (start time ms, close) ---- */
+function reaction(cs,tfMs,rel,atr){
+  if(!Array.isArray(cs)||cs.length<10||!tfMs)return null;
+  const endOf=c=>c.t+tfMs;let base=null;for(let i=cs.length-1;i>=0;i--){if(endOf(cs[i])<=rel+1000){base=cs[i];break}}
+  if(!base||rel-endOf(base)>tfMs*2)return null;const out={tf:tfMs/6e4,open:base.c,mv:{}};
+  [1,5,15,30,60].forEach(h=>{if(h*6e4<tfMs)return;const tgt=rel+h*6e4;let c=null;for(let i=0;i<cs.length;i++){if(endOf(cs[i])<=tgt+1000)c=cs[i];else break}
+    if(c&&endOf(c)>rel+1000&&tgt-endOf(c)<tfMs)out.mv[h]=+(c.c-base.c).toFixed(2)});
+  if(atr>0)out.atr=+atr.toFixed(2);return Object.keys(out.mv).length?out:null}
+function mktHit(dir,rx){
+  if(dir!=='BUY'&&dir!=='SELL')return'NA';if(!rx||!rx.mv)return'NA';const h=rx.mv[30]!=null?30:rx.mv[15]!=null?15:null;if(h==null)return'NA';
+  const m=rx.mv[h],dz=.15*(rx.atr||0);if(Math.abs(m)<=dz)return'FLAT';return((m>0)===(dir==='BUY'))?'HIT':'MISS'}
+const normSur=s=>{s=String(s||'').toUpperCase().replace('INLINE','IN_LINE');return/^(ABOVE|BELOW|IN_LINE)$/.test(s)?s:''};
+return{recOf,normProbs,srcStat,freshness,feedWeights,calStats,calLabel,decide,cleanExt,echo,mergeRec,reaction,mktHit,normSur,host,beatSign,INS}
+})();
+/*CAL2-END*/
+
+function cleanAn(o,mode){const a=cleanAn0(o,mode),x=CAL2.cleanExt(o,mode);for(const k in x)a[k]=x[k];
+  if(a.prob){const pp=CAL2.normProbs(o&&o.probabilities,a.hist);if(pp&&!a.insufficient){a.prob={beat:pp.beat,inline:pp.inline,miss:pp.miss};a.prob_raw=pp.raw;a.prob_adj=pp.adjusted}}
+  if(mode==='PRE'&&a.expected&&CAL2.echo(a)){if(!a.eco.status)a.eco.status='CONSENSUS_ONLY';a.eco.echo=true}
+  return a}
+function cleanAn0(o,mode){
   const L=a=>(Array.isArray(a)?a:[]).slice(0,6).map(x=>S(x,300)),dir=String(o.bias&&o.bias.direction||'').toUpperCase(),lv=String(o.confidence&&o.confidence.level||'').toUpperCase();
   const sc=k=>{const x=(o.scenarios&&o.scenarios[k])||{};return{reading:S(x.reading,300),impact:S(x.impact,300)}};
   const pr=(()=>{const q=o.probabilities;if(!q||o.insufficient)return null;let b=+q.beat,i=+q.inline,m=+q.miss;if(![b,i,m].every(x=>isFinite(x)&&x>=0))return null;const t=b+i+m;if(t<=0)return null;
     b=Math.round(b/t*100);i=Math.round(i/t*100);m=100-b-i;return{beat:b,inline:i,miss:m}})();
-  const hist=(Array.isArray(o.history)?o.history:[]).slice(0,8).map(h=>({release:S(h&&h.release,30),actual:clean(h&&h.actual),forecast:clean(h&&h.forecast),result:/^(BEAT|MISS|IN_LINE)$/i.test(h&&h.result)?String(h.result).toUpperCase():''}));
+  const hist=(Array.isArray(o.history)?o.history:[]).slice(0,12).map(h=>({release:S(h&&h.release,30),actual:clean(h&&h.actual),forecast:clean(h&&h.forecast),result:/^(BEAT|MISS|IN_LINE)$/i.test(h&&h.result)?String(h.result).toUpperCase():''}));
   const rx=o.reaction||{};
   return{mode,t:Date.now(),prob:pr,hist,trend:/^(IMPROVING|DETERIORATING|STABLE|MIXED)$/i.test(o.trend)?String(o.trend).toUpperCase():'',hist_sum:S(o.history_summary,400),rev_effect:S(o.revisions_effect,300),related:S(o.related,600),prev_rev:clean(o.previous_revised),
     reasons:L(o.reasons),hist_support:S(o.historical_support,400),priced_in:S(o.priced_in,300),react:{dir:/^(BULLISH|BEARISH|MIXED)$/i.test(rx.direction)?String(rx.direction).toUpperCase():'',normal:S(rx.normal_reaction,300),differ:S(rx.may_differ,300)},missing:S(o.missing,400),
@@ -1945,13 +2102,14 @@ async function research(list){
       try{
         await coolDown();if(stopF)break;
         setSt((post?'Post-release analysis: ':'Researching: ')+b.map(e=>e.country+' '+e.title).join('; ').slice(0,110)+' ('+(done+1)+' of '+todo.length+')...');
-        const msg=b.map((e,j)=>'EVENT '+j+': '+e.title+' | currency '+e.country+' | importance '+e.impact+' | scheduled '+e.date+' UTC ('+sastD(Date.parse(e.date))+' '+sastT(Date.parse(e.date))+' SAST) | schedule '+e.sched+' | consensus found so far '+(e.forecast||'unknown')+' | previous '+(e.previous||'unknown')+(post?' | actual so far '+(e.actual||'unknown'):'')).join('\n');
-        const r=await openAI(post?POST_SYS:AN_SYS,'Today is '+new Date().toUTCString()+'.\n'+msg+'\nSearch the web, then return the JSON array only.');
+        const msg=b.map((e,j)=>'EVENT '+j+': '+e.title+' | currency '+e.country+' | importance '+e.impact+' | scheduled '+e.date+' UTC ('+sastD(Date.parse(e.date))+' '+sastT(Date.parse(e.date))+' SAST) | schedule '+e.sched+' | consensus found so far '+(e.forecast||'unknown')+' | previous '+(e.previous||'unknown')+(post?' | actual so far '+(e.actual||'unknown'):'')+(post?'\nOUR STORED PRE-RELEASE FORECAST (made before the release, do not change it): '+preTxt(e):'\nCHECKLIST FOR THIS EVENT (search every item): '+(CHECK[tagK(e.title)]||CHECK.OTHER)+'\nOUR HISTORY: '+memTxt(tagK(e.title),e.id,Date.parse(e.date)))).join('\n');
+        const r=await openAI(post?(POST_SYS+CAL2_POST):(AN_SYS+CAL2_BATCH),'Today is '+new Date().toUTCString()+'.\n'+msg+'\nSearch the web, then return the JSON array only.');
         if(!r.search)throw new Error('Live web search was not available, so no forecast was made (the AI would be guessing).');
         const arr=parseArr(r.txt);if(!arr||!arr.length)throw new Error('The AI reply was not valid JSON. Try again.');
         arr.forEach((o,j)=>{const ix=o&&Number.isInteger(+o.idx)&&b[+o.idx]?+o.idx:j,e=b[ix];if(!e||!o||typeof o!=='object')return;
           const a=cleanAn(o,post?'POST':'PRE');
           if(!post&&!a.insufficient&&!a.expected.text&&!a.expected.value&&!a.prob){a.insufficient=true;if(!a.missing)a.missing='The AI returned no predicted value or probabilities.'}
+          if(post){const o0=AN[e.id];a.pre=o0&&o0.mode==='PRE'?preSnap(o0):(o0&&o0.pre)||null;a.fresh=CAL2.freshness(Date.now(),Date.now())}else{a.fresh=CAL2.freshness(Date.now(),Date.now())}
           AN[e.id]=a;done++;
           if(!e.forecast&&a.consensus)e.forecast=a.consensus;if(!e.previous&&a.previous)e.previous=a.previous;
           if(post&&!e.actual&&a.actual)e.actual=a.actual;
@@ -1997,7 +2155,7 @@ const WT=t=>/minutes|speaks|speech/i.test(t)?40:/fomc|federal funds|rate decisio
 const TARGET=/non-?farm|\bnfp\b|\bcpi\b|\bppi\b|\bpmi\b|\bism\b|fomc (statement|press|economic)|federal funds rate|fed interest rate|interest rate decision/i,SKIPT=/minutes|speaks|speech|testif|member/i;
 const isTarget=e=>TARGET.test(e.title||'')&&!SKIPT.test(e.title||'');
 const sastDay=ms=>new Date(ms+2*36e5).toISOString().slice(0,10);
-const tagK=t=>/non-?farm|nfp/i.test(t)?'NFP':/\bcpi\b/i.test(t)?'CPI':/\bppi\b/i.test(t)?'PPI':/pmi|\bism\b/i.test(t)?'PMI':/fomc|federal funds|interest rate/i.test(t)?'FOMC':'OTHER';
+const tagK=t=>/non-?farm|nfp/i.test(t)?'NFP':/\bcpi\b/i.test(t)?'CPI':/\bppi\b/i.test(t)?'PPI':/pmi|\bism\b/i.test(t)?'PMI':/fomc|federal funds|interest rate/i.test(t)?'FOMC':/\bgdp\b/i.test(t)?'GDP':/retail sales/i.test(t)?'RETAIL':'OTHER';
 /* ONLY today's event (SAST day), only until its release time. After that nothing is shown until the next qualifying day. */
 function pickNext(){
   const now=Date.now(),td=sastDay(now);
@@ -2014,17 +2172,25 @@ function sbdAdd(){ls('ifx_sbd',JSON.stringify({d:sbdDay(),n:sbdN()+1}))}
 function nextReset(){const d=new Date(),t=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),8);return t>Date.now()?t:t+864e5}
 const MEMK='ifx_evmem';
 const memGet=()=>jget(MEMK,{});
-function memAdd(k,rec){const m=memGet();m[k]=m[k]||[];const i=m[k].findIndex(x=>x.id===rec.id);if(i>=0)m[k][i]=Object.assign(m[k][i],rec);else m[k].push(rec);m[k]=m[k].slice(-12);ls(MEMK,JSON.stringify(m))}
-function memTxt(k){const l=(memGet()[k]||[]).slice(-6);return l.length?l.map(x=>x.date+': forecast '+(x.forecast||'?')+', previous '+(x.previous||'?')+', ACTUAL '+(x.actual||'not recorded yet')+'; my call was '+(x.dir||'?')+' ('+(x.cf||'?')+'%), I expected '+(x.surprise||'?')+(x.predicted?' ('+x.predicted+')':'')+', outcome '+(x.hit||'unknown')).join('\n'):'none yet (first time this app sees this event)'}
+function memAdd(k,rec){const m=memGet();m[k]=m[k]||[];const i=m[k].findIndex(x=>x.id===rec.id);if(i>=0)m[k][i]=CAL2.mergeRec(m[k][i],rec,Date.now());else m[k].push(CAL2.mergeRec(null,rec,Date.now()));m[k]=m[k].slice(-24);ls(MEMK,JSON.stringify(m))}
+const calK=k=>CAL2.calStats(memGet()[k]||[]);
+function memTxt(k,exceptId,beforeMs){const l=(memGet()[k]||[]).filter(x=>x.id!==exceptId&&(!beforeMs||!x.rel||x.rel<beforeMs)).slice(-8);
+  const body=l.length?l.map(x=>x.date+': forecast '+(x.forecast||'?')+', previous '+(x.previous||'?')+', ACTUAL '+(x.actual||'not recorded yet')+'; my call was '+(x.dir||'?')+' ('+(x.cf||'?')+'%), I expected '+(x.surprise||'?')+(x.predicted?' ('+x.predicted+')':'')+(x.pb!=null?', probabilities beat/inline/miss '+x.pb+'/'+x.pi+'/'+x.pm:'')+', economic outcome '+(x.hit||'unknown')+(x.realised?' (realised '+x.realised+')':'')+(x.mkt_hit&&x.mkt_hit!=='NA'?', gold direction '+x.mkt_hit:'')).join('\n'):'none yet (first time this app sees this event)';
+  return body+'\nCALIBRATION: '+CAL2.calLabel(CAL2.calStats(memGet()[k]||[]))}
 const CHECK={
- NFP:'Consensus and the range of forecasts; previous print AND its revisions; unemployment rate and average hourly earnings consensus; ADP; ISM employment sub-indexes; weekly jobless claims trend; JOLTS; Challenger layoffs; Fed comments on the labour market; CME FedWatch odds; 2y and 10y yields; DXY trend; gold positioning and how gold reacted to the last 6 NFP releases; any data distortions (strikes, shutdown, weather, birth-death model).',
- CPI:'Consensus for headline and core, m/m and y/y; previous and revisions; last PPI and import prices; Cleveland Fed inflation nowcast; gasoline and energy moves; shelter and rent trend; used cars; tariffs pass-through; Fed speakers; CME FedWatch odds; 2y and 10y yields; breakevens; DXY; how gold reacted to the last 6 CPI releases.',
- PPI:'Consensus for headline and core PPI; previous and revisions; the latest CPI and what it showed; import prices; producer input costs; energy and commodity prices; ISM prices-paid sub-indexes; Fed speakers; CME FedWatch odds; yields; DXY; how gold reacted to the last 6 PPI releases.',
+ NFP:'Consensus and the range of forecasts; previous print AND its revisions (and the last 12 prints vs consensus); private vs government payrolls and sector trends; labour-force participation; JOLTS openings, hires and quits; ADP (a weak NFP predictor); ISM manufacturing AND services employment; Challenger job cuts; continuing claims; recent layoffs and hiring news; unemployment rate and average hourly earnings consensus; ADP; ISM employment sub-indexes; weekly jobless claims trend; JOLTS; Challenger layoffs; Fed comments on the labour market; CME FedWatch odds; 2y and 10y yields; DXY trend; gold positioning and how gold reacted to the last 6 NFP releases; any data distortions (strikes, shutdown, weather, birth-death model).',
+ CPI:'Consensus for headline and core, m/m and y/y (core m/m matters most); medical services and transportation; food; import prices; inflation expectations (breakevens, University of Michigan); previous and revisions; last PPI and import prices; Cleveland Fed inflation nowcast; gasoline and energy moves; shelter and rent trend; used cars; tariffs pass-through; Fed speakers; CME FedWatch odds; 2y and 10y yields; breakevens; DXY; how gold reacted to the last 6 CPI releases.',
+ PPI:'Consensus for headline and core PPI, m/m and y/y; goods vs services and intermediate demand; the PPI to PCE pass-through; previous and revisions; the latest CPI and what it showed; import prices; producer input costs; energy and commodity prices; ISM prices-paid sub-indexes; Fed speakers; CME FedWatch odds; yields; DXY; how gold reacted to the last 6 PPI releases.',
  PMI:'Consensus; previous and sub-indexes (new orders, employment, prices paid); regional Fed surveys (Empire State, Philadelphia, Richmond, Kansas City, Dallas); S&P Global flash PMI; jobless claims; consumer spending; Fed speakers; yields; DXY; how gold reacted to the last 6 PMI releases.',
  FOMC:'Consensus and market-implied odds (CME FedWatch); the last statement, minutes and dot plot; latest CPI, PCE and jobs data; Fed speakers since the last meeting; 2y and 10y yields; DXY; dissent expectations; how gold reacted to the last 6 FOMC decisions.',
+ GDP:'Consensus and the previous estimate with revisions; the Atlanta Fed GDPNow estimate; consumer spending, business investment, government spending, net exports and inventories; retail sales, industrial production and employment growth; ISM manufacturing and services; the gap between headline GDP and final sales to domestic purchasers; yields; DXY; how gold reacted to the last 6 GDP releases.',
+ RETAIL:'Consensus for headline, ex-autos and the control group; previous and revisions; consumer confidence; personal income and real spending; employment and credit conditions; consumer debt; card-spending data; yields; DXY; how gold reacted to the last 6 retail sales releases.',
  OTHER:'All data and news that feed this release.'};
+const CAL2_RULES='\nUPGRADED FORECASTING RULES (they override any older rule that conflicts):\nA) TWO SEPARATE PREDICTIONS. (1) ECONOMIC OUTCOME: your OWN estimate of the actual figure, the beat/inline/miss probabilities, the expected surprise size, and evidence for AND against. Never present the consensus as your estimate: if you cannot form an independent estimate set eco.status to CONSENSUS_ONLY or INSUFFICIENT and say why. Probabilities must come from the evidence and the history of surprises, not from a default; do not raise the beat probability just because related indicators look positive (ADP, for example, is a weak NFP predictor). Set beat_usd to what a number ABOVE the forecast means for the dollar (USD_STRONG for payrolls, CPI, PPI, PMI; USD_WEAK for the unemployment rate or jobless claims; AMBIGUOUS when unclear, such as a rate decision). (2) MARKET REACTION: how USD, DXY, XAUUSD, EURUSD, GBPUSD, USDJPY, US30, NAS100 and SPX500 would react, CONDITIONAL on what is priced in (CME FedWatch, yields, positioning). A stronger number does not automatically mean a stronger dollar or lower gold: the market trades the surprise against expectations. Give each index its own direction (strong data can lift stocks when growth fears ease and hurt them when it lifts rate expectations; NAS100 reacts most to yields). Never mix the economic prediction with the trading prediction.\nB) SOURCES. Use only the numbered SOURCES. Every feed carries \"source\":N and \"date\":\"YYYY-MM-DD\" (the date of the information itself, null if unknown). Official releasing institutions outrank calendar sites, which outrank news. Syndicated copies of one story are ONE piece of evidence. If sources disagree say so in conflicts.summary. Do not call something priced in without evidence from the sources (put that evidence in monetary.priced_in_evidence). Anything missing goes to uncertainty.missing_data, including every item of the event checklist that the sources did not cover.\nC) EVENT-SPECIFIC WORK. Use the checklist in the message for THIS event; do not give generic scenarios. In scenarios say what number counts as a meaningful beat, as in line and as a meaningful miss for this release, and how USD, yields, XAUUSD, EURUSD, USDJPY and the indices would react, and what would invalidate that reaction. Indicators such as ADP, claims, JOLTS or regional surveys are clues with different survey periods, not substitutes for the release.\nD) CONFLICTING EVIDENCE. Do not count how many indicators are positive. Weigh relevance, reliability, recency and predictive value. Set conflicts.mixed=true when the evidence conflicts and say which inputs matter most and why. A headline that beats while unemployment rises and wages slow is MIXED, not strongly bullish USD. When evidence conflicts lower the confidence and separate the uncertainty about the number from the uncertainty about the reaction.\nE) HISTORY OF REACTIONS. In hist_reactions list past comparable releases ONLY with market moves that are written in the SOURCES, and set measured=true only then. If the sources do not contain them return an empty list. Never estimate past price moves from memory.\nF) DECISIONS. For each of XAUUSD, EURUSD, GBPUSD, USDJPY, US30 and NAS100 give BUY, SELL or NO_TRADE with reason, supporting and conflicting evidence, what invalidates it and the conditions needed before entry. NO_TRADE is the right answer when the evidence is thin or the reaction is uncertain; never manufacture a signal. Never call gold BUY or SELL only because a number may beat or miss: use USD, real and nominal yields, rate expectations and gold-specific factors. In feeds add \"scope\":\"USD\" (evidence about the dollar or the release) or \"GOLD\" (gold-only evidence such as real yields, safe-haven flows, central-bank buying, positioning) and, for GOLD feeds, \"gold_effect\":\"BULLISH|BEARISH|NEUTRAL\".\nG) PRE-RELEASE ONLY. Never look for, use or guess the actual result of THIS release. If a source already shows it, ignore that source and say so in uncertainty.distortions.\nH) HONESTY. Confidence LOW means weak, conflicting or insufficient evidence; MEDIUM means several useful indicators agree but real uncertainty remains; HIGH needs strong independently verified evidence with a demonstrated record. Do not force HIGH. The history section also holds a calibration line; if it says the record is too short, confidence is only an uncalibrated estimate.\nReturn these ADDITIONAL fields in the single JSON object (keep every string under 200 characters): "eco":{"basis":string,"status":"INDEPENDENT|CONSENSUS_ONLY|INSUFFICIENT","expected_surprise":string,"evidence_for":[string],"evidence_against":[string]},"beat_usd":"USD_STRONG|USD_WEAK|AMBIGUOUS","market":[{"instrument":"USD|DXY|XAUUSD|EURUSD|GBPUSD|USDJPY|US30|NAS100|SPX500","direction":"UP|DOWN|MIXED|UNCLEAR","conditional":string,"confidence":"LOW|MEDIUM|HIGH"}],"decisions":[{"instrument":"XAUUSD|EURUSD|GBPUSD|USDJPY|US30|NAS100","action":"BUY|SELL|NO_TRADE","confidence":"LOW|MEDIUM|HIGH","reason":string,"supporting":[string],"conflicting":[string],"invalidation":string,"entry_conditions":string}],"monetary":{"fed_expectations":string,"rate_expectations":string,"us2y":string,"us10y":string,"dxy":string,"central_bank_commentary":string,"priced_in_evidence":string},"hist_reactions":[{"release":string,"surprise":string,"dxy":string,"xauusd":string,"us2y":string,"us10y":string,"eurusd":string,"usdjpy":string,"us30":string,"nas100":string,"note":string,"measured":boolean}],"conflicts":{"mixed":boolean,"summary":string,"most_important_inputs":string},"uncertainty":{"missing_data":[string],"distortions":[string],"invalidators":[string]},"market_expects":string,"surprise_needs":string\nAnd every item of "feeds" also carries "date":"YYYY-MM-DD"|null,"scope":"USD|GOLD","gold_effect":"BULLISH|BEARISH|NEUTRAL"|null.\n';
+const CAL2_BATCH=CAL2_RULES.replace('Use only the numbered SOURCES.','Use the pages you search and open.').replace(/B\) SOURCES\./,'B) SOURCES.')+'\nIn this mode return the additional fields inside each event object; skip the feeds-related instructions.\n';
+const CAL2_POST='\nPOST-RELEASE ADDITIONS: the earlier PRE-RELEASE forecast of this app is given in the message and is already stored; never change it. Compare the official ACTUAL with the consensus, with that forecast and with the revision of the previous figure; read the secondary components; then describe the market reaction ONLY from what the sources show (DXY, US 2-year and 10-year yields, XAUUSD, EURUSD, USDJPY, US30, NAS100): the first move, whether it was sustained or reversed, and whether the market moved opposite to the surprise. If the sources do not contain a price move write that it was not available; never invent prices or timings. Add this object to each event: "post_analysis":{"initial_reaction":string,"final_direction":string,"reversal":string,"vs_ai_estimate":string,"why_right_or_wrong":string,"economic_forecast_correct":boolean|null,"market_forecast_correct":boolean|null,"yields":string,"equities":string}.\n';
 const NEXT_SYS2=NEXT_SYS+'\nMANDATORY EXTRA RULES: (1) Run at least 8 separate Google searches and open the pages; do not answer from memory. (2) Every item in "feeds" MUST also carry "weight":1-5 (how strongly it moves THIS release or the dollar), "verified":true only if you read it on a page you actually opened (otherwise false) and "url":string|null. Return 8 to 14 feeds. (3) "lean" is what the item implies for the dollar IF it is right: USD_STRONG, USD_WEAK or NEUTRAL; be honest and balanced, list the evidence on BOTH sides, never only the side that supports one story. (4) Fill "probabilities" (beat, inline, miss) from the evidence, not as a default. (5) Do not choose the gold direction by intuition; it is computed by the app from your feeds and probabilities. (6) Use the history section of the message: learn from your earlier hits and misses on this same event.';
-const NEXT_SYS3=NEXT_SYS+'\nIMPORTANT OVERRIDE FOR THIS CALL: you have NO search tool. The user message contains a numbered SOURCES list that the app gathered from the live web a few minutes ago, plus a live market snapshot (source 0). Use ONLY those, never your memory, for anything that changes (consensus, previous, latest data, yields, dollar, rate-cut odds, news). If a needed fact is not in the sources, name it in "missing" and do not invent it. Every item in "feeds" MUST carry "weight":1-5 and "source":N where N is the number of the source it came from (0 = market snapshot), or "source":null if it comes from none (then it counts as unverified). Return 8 to 14 feeds and list evidence on BOTH sides, never only the side that supports one story. Fill "probabilities" (beat, inline, miss) from the evidence, not as a default. Do not choose the gold direction by intuition; the app computes it. Learn from your earlier hits and misses in the history section of the message.';
+const NEXT_SYS3=NEXT_SYS+'\nIMPORTANT OVERRIDE FOR THIS CALL: you have NO search tool. The user message contains a numbered SOURCES list that the app gathered from the live web a few minutes ago, plus a live market snapshot (source 0). Use ONLY those, never your memory, for anything that changes (consensus, previous, latest data, yields, dollar, rate-cut odds, news). If a needed fact is not in the sources, name it in "missing" and do not invent it. Every item in "feeds" MUST carry "weight":1-5 and "source":N where N is the number of the source it came from (0 = market snapshot), or "source":null if it comes from none (then it counts as unverified). Return 8 to 14 feeds and list evidence on BOTH sides, never only the side that supports one story. Fill "probabilities" (beat, inline, miss) from the evidence, not as a default. Do not choose the gold direction by intuition; the app computes it. Learn from your earlier hits and misses in the history section of the message.'+CAL2_RULES;
 async function getSources(e,k,force,phase){
   const base=window.SITE_BASE?window.SITE_BASE():'',email=ls('ifx_acc_email'),device=ls('ifx_dev');
   if(!email||!device)return{ok:false,reason:'access'};
@@ -2036,35 +2202,20 @@ async function getSources(e,k,force,phase){
     return j}
   catch(x){return{ok:false,reason:'network'}}
   finally{clearTimeout(tm)}}
-function decide(a,old,nos,k){
-  const f=a.feeds||[];let sw=0,ss=0,nv=0;
-  f.forEach(x=>{const w=x.w*(x.v?1:.5),sg=x.l==='USD_STRONG'?1:x.l==='USD_WEAK'?-1:0;sw+=w;ss+=sg*w;if(x.v)nv++});
-  const P=[];if(sw>0)P.push([ss/sw,.45]);if(a.prob)P.push([(a.prob.beat-a.prob.miss)/100,.30]);
-  P.push([a.bias.dir==='STRONG'?1:a.bias.dir==='WEAK'?-1:0,.15]);
-  const g=a.gold&&a.gold.act;if(g==='BUY'||g==='SELL')P.push([g==='SELL'?1:-1,.10]);
-  const tw=P.reduce((x,p)=>x+p[1],0),sc=P.reduce((x,p)=>x+p[0]*p[1],0)/tw,now=Date.now();
-  const prev=((old&&old.calc&&old.calc.runsArr)||[]).filter(r=>now-r.t<12*36e5),runsArr=prev.concat([{t:now,s:+sc.toFixed(3)}]).slice(-8);
-  let bw=0,bs=0;runsArr.slice().reverse().forEach((r,i)=>{const w=Math.pow(.7,i);bw+=w;bs+=r.s*w});const bl=bs/bw,edge=Math.abs(bl),cand=bl>0?'SELL':'BUY';
-  const pd=old&&old.calc&&old.calc.dir,need=(pd==='BUY'||pd==='SELL')&&pd!==cand?.2:.12;
-  let opp=0;f.forEach(x=>{const sg=x.l==='USD_STRONG'?1:x.l==='USD_WEAK'?-1:0;if(sg&&Math.sign(bl)===-sg)opp+=x.w*(x.v?1:.5)});opp=sw>0?opp/sw:0;
-  const hs=(memGet()[k]||[]).filter(x=>x.hit==='HIT'||x.hit==='MISS'),rate=hs.length>=3?hs.filter(x=>x.hit==='HIT').length/hs.length:null;
-  let cf=48+edge*70-opp*12;if(!f.length)cf-=10;if(nv<5)cf-=6;if(!a.consensus)cf-=5;if(a.conf.level==='LOW')cf-=8;if(a.conf.level==='HIGH')cf+=4;if(rate!=null)cf+=(rate-.5)*10;
-  cf=Math.round(Math.max(30,Math.min(a.conf.level==='HIGH'?82:75,cf)));
-  let dir=cand,why='';
-  const sum='Evidence score '+(bl>0?'+':'')+bl.toFixed(2)+' ('+(bl>0?'dollar stronger':'dollar weaker')+'), '+f.length+' inputs ('+nv+' verified), '+runsArr.length+' run'+(runsArr.length>1?'s':'')+' blended'+(rate!=null?', past hit rate '+Math.round(rate*100)+'%':'')+'.';
-  if(nos){dir='NO_TRADE';why='No live web search, so no signal.'}
-  else if(nv<4){dir='NO_TRADE';why='Only '+nv+' verified inputs were found, not enough for a signal. '+sum}
-  else if(edge<need){dir='NO_TRADE';why=(need>.12?'Evidence flipped between runs and is not strong enough to reverse the earlier call. ':'Evidence is balanced. ')+'Stay out. '+sum}
-  else why=sum+' '+(a.bias.why||'');
-  return{dir,cf,score:+bl.toFixed(3),edge:+edge.toFixed(3),runs:runsArr.length,runsArr,nf:f.length,nv,why}}
+function decide(a,old,nos,k){return CAL2.decide(a,old,nos,{now:Date.now(),tag:k,stats:calK(k)})}
+
+/* the original PRE-RELEASE forecast is snapshotted so it survives the POST analysis unchanged */
+function preSnap(a){return{t:a.t,prob:a.prob,exp:a.expected&&a.expected.value,txt:a.expected&&a.expected.text,cons:a.consensus,prev:a.previous,prev_rev:a.prev_rev,usd:a.bias&&a.bias.dir,gold:a.gold&&a.gold.act,gcf:a.gold&&a.gold.conf,level:a.conf&&a.conf.level,sur:a.surprise}}
+function preTxt(e){const a=AN[e.id],p=a&&a.mode==='PRE'?preSnap(a):a&&a.pre;if(!p)return'none stored (no pre-release forecast was made by this app)';return'made '+sastD(p.t)+' '+sastT(p.t)+' SAST: consensus '+(p.cons||'?')+', AI estimate '+(p.exp||'none')+', probabilities beat/inline/miss '+(p.prob?p.prob.beat+'/'+p.prob.inline+'/'+p.prob.miss:'n/a')+', USD '+(p.usd||'?')+', gold '+(p.gold||'?')}
 async function researchNext(e){
   if(busy)return;
+  if(isPost(e)||(e.actual&&String(e.actual).trim()&&e.actual!=='\u2013'))return;/* PRE mode never runs once the release is out */
   if(!MANUAL&&(Date.now()<(+ls('ifx_nsq')||0)||sbdN()>=10))return;
   busy=true;ERR='';draw();
   try{
     await coolDown();setSt('The AI is searching the web for everything that feeds this event...');
     const t=Date.parse(e.date),k=tagK(e.title),old=AN[e.id];
-    const msg='EVENT 0: '+e.title+' | currency '+e.country+' | importance '+e.impact+' | scheduled '+e.date+' UTC ('+sastD(t)+' '+sastT(t)+' SAST) | schedule '+e.sched+' | consensus found so far '+(e.forecast||'unknown')+' | previous '+(e.previous||'unknown')+'\nCHECKLIST OF WHAT FEEDS THIS EVENT (search every item): '+(CHECK[k]||CHECK.OTHER)+'\nYOUR OWN HISTORY WITH THIS EVENT (past months; the last ACTUAL is the "previous" of this release):\n'+memTxt(k);
+    const msg='EVENT 0: '+e.title+' | currency '+e.country+' | importance '+e.impact+' | scheduled '+e.date+' UTC ('+sastD(t)+' '+sastT(t)+' SAST) | schedule '+e.sched+' | consensus found so far '+(e.forecast||'unknown')+' | previous '+(e.previous||'unknown')+'\nCHECKLIST OF WHAT FEEDS THIS EVENT (search every item): '+(CHECK[k]||CHECK.OTHER)+'\nYOUR OWN HISTORY WITH THIS EVENT (past months; the last ACTUAL is the "previous" of this release):\n'+memTxt(k,e.id,t)+'\nMODE: PRE-RELEASE. The actual result of this event is not known and must not be used. Time of this analysis: '+sastD(Date.now())+' '+sastT(Date.now())+' SAST.';
     let snap='';try{if(window.macroSnap){const m=await window.macroSnap();snap='\nLIVE MARKET SNAPSHOT (percent moves): '+JSON.stringify(m).slice(0,900)}}catch(x){}
     window.__sf='';window.__sfd='';sbdAdd();
     setSt('Gathering live sources from the web...');
@@ -2083,23 +2234,44 @@ async function researchNext(e){
     const g=o.gold||{},ga=String(g.action||'').toUpperCase(),gc=Math.round(+g.confidence);
     a.gold={act:/^(BUY|SELL)$/.test(ga)?ga:(ga?'NO_TRADE':null),conf:isFinite(gc)?Math.max(0,Math.min(100,gc)):null,why:S(g.why,400)};
     a.feeds=(Array.isArray(o.feeds)?o.feeds:[]).slice(0,14).map(f=>({f:S(f&&f.factor,60),r:S(f&&f.reading,220),l:/^USD_(STRONG|WEAK)$/i.test(f&&f.lean)?String(f.lean).toUpperCase():'NEUTRAL',w:Math.max(1,Math.min(5,Math.round(+(f&&f.weight))||2)),v:srcOf(f).v,u:srcOf(f).u}));
+    a.feeds.forEach((x,ix)=>{const f=(Array.isArray(o.feeds)?o.feeds:[])[ix]||{},sn=(f.source!=null&&isFinite(+f.source))?Math.round(+f.source):null;x.sn=x.v?sn:null;x.d=/^\d{4}-\d{2}-\d{2}$/.test(String(f.date||''))?String(f.date):'';x.cat=/^GOLD$/i.test(f.scope)?'GOLD':'USD';x.gl=/^(BULLISH|BEARISH)$/i.test(f.gold_effect)?String(f.gold_effect).toUpperCase():'NEUTRAL'});
     a.note=S(o.event_note,100);a.nosearch=nos;a.srcN=src.sources.length;a.srcAt=src.at;ls('ifx_nsq','');
+    a.fresh=CAL2.freshness(src.at,Date.now());a.srcList=src.sources.map(x=>({n:x.n,url:safeUrl(x.url)}));a.srcStat=CAL2.srcStat(a.srcList,a.feeds);
     if(nos){const raw=String(window.__sfraw||''),q=window.__sf==='quota',zero=q&&/limit:\s*0/i.test(raw),day=q&&!zero&&/perday|per day|daily/i.test(raw),minute=q&&!zero&&!day&&/perminute|per minute/i.test(raw);
       a.sfail=q?'quota':'error';a.sfraw=raw.slice(0,200);
       a.sfmsg=zero?'Live web search is not included in this AI key\'s free plan for the model used. Save a key from a new project in Setup, then tap Re-run AI research.':day?'The free daily limit for live web search is used up. It resets around 10:00 SAST and the AI will then research again. No guess is shown.':minute?'Too many requests at once. Wait one minute, then tap Re-run AI research.':q?'The AI key\'s limit was reached. Wait a few minutes, then tap Re-run AI research.':'Live web search failed just now'+(window.__sfd?' (code '+window.__sfd+')':'')+'. No signal is given. Tap Re-run AI research in a minute.';
       if(day)ls('ifx_nsq',String(nextReset()));else if(q)ls('ifx_nsq',String(Date.now()+5*60e3));
       if(old&&old.calc&&!old.nosearch&&old.mode==='PRE'){old.sfail=a.sfail;AN[e.id]=old;ERR=(q?'Search limit reached. ':'Search failed. ')+'Showing your last verified analysis from '+sastT(old.t)+' SAST.';save();saveAn();busy=false;setSt('');draw();return}}
     if(nos&&a.conf.level==='HIGH')a.conf.level='MEDIUM';
+    if(a.insufficient){a.fresh=CAL2.freshness(src.at,Date.now());a.srcStat=CAL2.srcStat(src.sources.map(x=>({n:x.n,url:safeUrl(x.url)})),[])}
     if(!a.insufficient){
-      a.calc=decide(a,old&&!old.nosearch?old:null,nos,k);
+      a.calc=decide(a,old&&!old.nosearch?old:null,nos,k);delete a.srcList;
       a.gold={act:a.calc.dir,conf:a.calc.cf,why:nos?'':a.calc.why};
-      if(!nos)memAdd(k,{id:e.id,date:sastDay(t),title:e.title,forecast:e.forecast||a.consensus,previous:e.previous||a.previous,dir:a.calc.dir,cf:a.calc.cf,score:a.calc.score,surprise:a.surprise,predicted:a.expected.value,runs:a.calc.runs});
+      a.conf={level:a.calc.level,ai:a.conf.level,reasons:S((a.conf.reasons?a.conf.reasons+' | ':'')+'App check: '+a.calc.why,300)};a.bias.ai=a.bias.dir;a.bias.dir=a.calc.usdDir;a.calib=CAL2.calLabel(calK(k));
+      if(!nos)memAdd(k,{id:e.id,date:sastDay(t),title:e.title,forecast:e.forecast||a.consensus,previous:e.previous||a.previous,cons:a.consensus,prev_rev:a.prev_rev,dir:a.calc.dir,cf:a.calc.cf,level:a.calc.level,score:a.calc.score,surprise:a.surprise,predicted:a.expected.value,runs:a.calc.runs,
+        pb:a.prob?a.prob.beat:null,pi:a.prob?a.prob.inline:null,pm:a.prob?a.prob.miss:null,usd:a.calc.usdDir,rel:t,ts:Date.now(),nsrc:a.srcStat.retrieved,nver:a.srcStat.independentSources,npub:a.srcStat.publishers});
     }
     AN[e.id]=a;
     if(!e.forecast&&a.consensus)e.forecast=a.consensus;if(!e.previous&&a.previous)e.previous=a.previous;
     save();saveAn();
   }catch(err){ERR='Research problem: '+String((err&&err.message)||'request failed').slice(0,320)}
   busy=false;setSt('');draw();
+}
+
+/* after a release, measure how gold actually moved (from the app's own candles) and score the market-direction call separately from the economic call */
+let rxAt=0;
+async function reactLearn(){
+  if(Date.now()-rxAt<120e3||!window.bqLoad||!unlocked())return;rxAt=Date.now();
+  const m=memGet(),now=Date.now();
+  for(const k of Object.keys(m)){for(const rec of m[k]){
+    if(!rec.id||rec.rx!=null)continue;
+    const e=EV.find(x=>x.id===rec.id),rel=rec.rel||(e&&Date.parse(e.date));if(!rel||now<rel+65*6e4)continue;
+    if(rec.dir!=='BUY'&&rec.dir!=='SELL'){memAdd(k,{id:rec.id,rx:false,mkt_hit:'NA'});continue}
+    if(now>rel+36*36e5){memAdd(k,{id:rec.id,rx:false,mkt_hit:'NA'});continue}
+    try{const D=await window.bqLoad('XAUUSD'),t5=D&&D.tfs&&D.tfs.M5&&D.tfs.M5.cs&&D.tfs.M5.cs.length>30,T=t5?{cs:D.tfs.M5.cs,ms:5*6e4}:(D&&D.tfs&&D.tfs.M15&&D.tfs.M15.cs?{cs:D.tfs.M15.cs,ms:15*6e4}:null);
+      if(!T)return;const rx=CAL2.reaction(T.cs,T.ms,rel,TZE.atr(D.tfs.M15.cs));
+      memAdd(k,rx?{id:rec.id,rx,mkt_hit:CAL2.mktHit(rec.dir,rx)}:{id:rec.id,rx:false,mkt_hit:'NA'})}catch(x){return}
+    return}}
 }
 /* after the release: fetch the real result once and score our earlier prediction, so next month's run can learn from it */
 async function postLearn(){
@@ -2122,6 +2294,7 @@ async function ensureNext0(force){
   if(busy)return;
   if((!EV.length||Date.now()-T>30*6e4||!pickNext())&&Date.now()-lastDisc>(force?0:5*6e4)){lastDisc=Date.now();await discover()}
   try{await postLearn()}catch(x){}
+  try{await reactLearn()}catch(x){}
   const e=pickNext();if(!e){draw();return}
   ERR='';
   if(!unlocked()||!ANY_KEY()){ERR='Your access must be approved and your API key saved first so the AI can research this event.';draw();return}
@@ -2137,9 +2310,52 @@ const COL={STRONG:'#16a34a',WEAK:'#dc2626',NEUTRAL:'#b45309'};
 function lnk(s){const a=el('a',s.title||new URL(s.url).hostname);a.href=s.url;a.target='_blank';a.rel='noopener noreferrer';a.style.cssText='color:var(--hi);margin-right:10px;word-break:break-all';return a}
 function sec(box,h,txt){if(!txt)return;box.append(el('h4',h),el('p',txt))}
 function biasLabel(a,e){if(!a||a.insufficient)return'INSUFFICIENT EVIDENCE';const c=a.bias.currency||e.country;return a.bias.dir==='NEUTRAL'?c+' NEUTRAL / UNCERTAIN':c+' '+a.bias.dir}
+
+/* ---- upgraded detail sections (every field is optional so older saved analyses still render) ---- */
+const rxTxt=r=>r&&r.mv?Object.keys(r.mv).map(h=>(h>=60?'+60 min':'+'+h+' min')+' '+(r.mv[h]>0?'+':'')+r.mv[h]).join(', ')+' (XAUUSD points, measured from this app\u2019s '+r.tf+'-minute candles)':'';
+function cal2Top(d,a,e){
+  const bits=[];
+  if(a.fresh){const f=a.fresh;bits.push('Data freshness: '+(f.state==='UNKNOWN'?'unknown (the source time was not reported), so treat the market snapshot with care':f.state+(f.ageMin!=null?' (sources gathered '+(f.ageMin<60?f.ageMin+' min':Math.round(f.ageMin/6)/10+' h')+' before this analysis)':'')))}
+  if(a.srcStat)bits.push(a.srcStat.retrieved+' sources retrieved, '+a.srcStat.independentSources+' independent sources cited and verified, '+a.srcStat.publishers+' distinct publishers, '+a.srcStat.verifiedInputs+' of '+((a.feeds||[]).length)+' inputs tied to a retrieved source');
+  if(bits.length)sec(d,'Sources and freshness',bits.join('. ')+'.');
+  if(a.mode==='POST'&&a.pre){const p=a.pre;sec(d,'Original pre-release forecast (kept unchanged)','Made '+sastD(p.t)+' '+sastT(p.t)+' SAST, before the release. Consensus '+(p.cons||'n/a')+'; AI estimate '+(p.exp||'none')+'; beat/inline/miss '+(p.prob?p.prob.beat+'/'+p.prob.inline+'/'+p.prob.miss+'%':'n/a')+'; USD '+(p.usd||'n/a')+'; gold '+(p.gold||'n/a')+'.');
+    const ok=p.sur&&a.surprise&&p.sur!=='UNCLEAR'&&a.surprise!=='UNCLEAR';if(ok)sec(d,'Economic forecast check','Predicted '+p.sur.replace('_',' ')+', actual result was '+a.surprise.replace('_',' ')+': '+(p.sur===a.surprise?'CORRECT':'WRONG')+'. This is scored separately from the market-direction call.')}
+}
+function cal2Body(d,a,e){
+  if(a.mode==='POST'){const p=a.post_rx||{},rec=((memGet()[tagK(e.title)]||[]).find(x=>x.id===e.id))||{};
+    sec(d,'Initial market reaction',p.initial);sec(d,'Final direction',p.final);sec(d,'Reversal',p.reversal);sec(d,'Yields',p.yields);sec(d,'Equities',p.equities);sec(d,'Compared with the AI estimate',p.vs_ai);sec(d,'Why the forecast succeeded or failed',p.why);
+    if(rec.rx)sec(d,'Measured gold reaction',rxTxt(rec.rx)+(rec.mkt_hit&&rec.mkt_hit!=='NA'?'. Gold direction call: '+rec.mkt_hit:''));
+    else if(a.actual||e.actual)sec(d,'Measured gold reaction','Not measured yet (needs 65 minutes after the release and gold candles that cover it).');return}
+  if(!a.eco&&!a.market)return;const ec=a.eco||{};
+  d.append(el('h4','1. ECONOMIC OUTCOME FORECAST (what the number will be)'));
+  sec(d,'Independence of the estimate',ec.status==='CONSENSUS_ONLY'||ec.echo?'The AI estimate equals the consensus or no independent basis was given, so no independent edge is claimed.':ec.status==='INSUFFICIENT'?'The evidence was too thin for an independent estimate.':ec.status==='INDEPENDENT'?'Independent estimate.':'');
+  sec(d,'Basis of the estimate',ec.basis);sec(d,'Expected surprise',ec.surprise_size);
+  if(ec.for&&ec.for.length)sec(d,'Evidence supporting the forecast',ec.for.join(' \u2022 '));if(ec.against&&ec.against.length)sec(d,'Evidence against the forecast',ec.against.join(' \u2022 '));
+  if(a.prob_adj&&a.prob_raw&&a.prob)sec(d,'Probability adjustment','AI raw beat/inline/miss '+a.prob_raw.beat+'/'+a.prob_raw.inline+'/'+a.prob_raw.miss+'%. Shown values are shrunk 20% toward this release\u2019s own beat/inline/miss record and floored at 3%, then rounded to add to exactly 100.');
+  const c2=a.conf2||{};if(c2.mixed||c2.summary){d.append(el('h4',c2.mixed?'CONFLICTING EVIDENCE (mixed picture, confidence reduced)':'Evidence agreement'));sec(d,'Summary',c2.summary);sec(d,'Which inputs matter most',c2.key)}
+  d.append(el('h4','2. MARKET REACTION FORECAST (how markets may respond, conditional on what is priced in)'));
+  const px=a.priced2||{};sec(d,'What the market expects',px.expect);sec(d,'What would surprise it',px.surprise_needs);
+  (a.market||[]).forEach(m=>d.append(el('p',m.i+': '+({UP:'\u2191 up',DOWN:'\u2193 down',MIXED:'mixed',UNCLEAR:'unclear'})[m.dir]+(m.lv?' ('+m.lv.toLowerCase()+' confidence)':'')+(m.cond?'. '+m.cond:''))));
+  const mn=a.mon||{};if(mn.fed||mn.rate||mn.y2||mn.y10||mn.dxy||mn.cb||mn.pricing){d.append(el('h4','Monetary policy and rates'));sec(d,'Fed expectations',mn.fed);sec(d,'Rate expectations',mn.rate);sec(d,'Treasury yields',[mn.y2&&'2y '+mn.y2,mn.y10&&'10y '+mn.y10].filter(Boolean).join(' | '));sec(d,'DXY',mn.dxy);sec(d,'Central-bank commentary',mn.cb);sec(d,'Evidence that it is priced in',mn.pricing)}
+  const hr=a.reactions||[];if(hr.length){d.append(el('h4','Historical market reactions (only what the sources contained)'));hr.forEach(r=>d.append(el('p',(r.rel||'release')+(r.sur?' ('+r.sur+')':'')+': '+(r.measured?[r.dxy&&'DXY '+r.dxy,r.gold&&'XAUUSD '+r.gold,r.y2&&'2y '+r.y2,r.y10&&'10y '+r.y10,r.eur&&'EURUSD '+r.eur,r.jpy&&'USDJPY '+r.jpy,r.us30&&'US30 '+r.us30,r.nas&&'NAS100 '+r.nas].filter(Boolean).join(', '):'market moves not available in the sources')+(r.note?'. '+r.note:''))))}
+  else d.append(el('p','Historical market reactions: not available in the retrieved sources, so none are claimed.','mut'));
+  const c=a.calc,ok=!!(c&&c.nv>=4&&c.src&&c.src.independentSources>=3&&!(a.fresh&&a.fresh.state==='STALE')&&!a.nosearch&&!a.insufficient);
+  if((a.decisions||[]).length||c){d.append(el('h4','DECISION BY INSTRUMENT (NO TRADE is a valid answer)'));
+    const ds=(a.decisions||[]).slice();if(c&&!ds.some(x=>x.i==='XAUUSD'))ds.unshift({i:'XAUUSD',act:'NO_TRADE',lv:'LOW',why:'',pro:[],con:[],inval:'',entry:''});
+    ds.forEach(x=>{let act=x.act,note='';
+      if(x.i==='XAUUSD'&&c){act=c.dir;note=' (computed by the app from the verified evidence, not from the AI label)'}
+      else if(act!=='NO_TRADE'&&(!ok||x.lv==='LOW')){note=' (the AI suggested '+act+', held back because the evidence checks were not met)';act='NO_TRADE'}
+      else if(act!=='NO_TRADE')note=' (AI view, not an automatic signal)';
+      const p=el('p');p.append(el('b',x.i+': '+act.replace('_',' ')),document.createTextNode(note+(x.lv?' \u2022 confidence '+x.lv.toLowerCase():'')+(x.why?'. '+x.why:'')+(x.pro&&x.pro.length?' Supports: '+x.pro.join('; ')+'.':'')+(x.con&&x.con.length?' Conflicts: '+x.con.join('; ')+'.':'')+(x.inval?' Invalid if: '+x.inval:'')+(x.entry?' Before entry: '+x.entry:'')));d.append(p)})}
+  const u=a.unc||{};if((u.missing&&u.missing.length)||(u.distort&&u.distort.length)||(u.inval&&u.inval.length)){d.append(el('h4','Uncertainty'));if(u.missing.length)sec(d,'Missing data',u.missing.join(' \u2022 '));if(u.distort.length)sec(d,'Possible distortions',u.distort.join(' \u2022 '));if(u.inval.length)sec(d,'Would invalidate this',u.inval.join(' \u2022 '))}
+  if(c&&c.parts){const q=c.parts;d.append(el('h4','How the signal was scored (one vote, no double counting)'));
+    d.append(el('p','USD evidence score '+q.usd+' from verified inputs only (each weighted by importance, verification, age and shared-source de-duplication). Outcome probabilities are a cross-check, not a second vote: '+(q.tilt==null?'not available':q.tiltConflict?'they DISAGREE with the evidence (signal damped)':'they agree or are neutral')+'. Gold = USD view \u00d7 0.65 plus gold-only evidence \u00d7 0.35 ('+(q.goldOnly==null?'no gold-only evidence found, signal weakened':'gold-only score '+q.goldOnly)+'). Evidence against the main direction: '+Math.round(q.opp*100)+'% of the weight. Final gold score '+c.score+'.'));
+    d.append(el('p','Confidence '+c.level+' ('+(c.cfKind==='HISTORICAL'?'checked against past results':'uncalibrated AI estimate, not a measured success rate')+'). '+CAL2.calLabel(calK(tagK(e.title))),'mut'))}
+}
 function details(a,e){
   const d=el('details'),s=el('summary','Detailed research and scenarios');d.append(s);
   d.append(el('h4',a.mode==='POST'?'POST-RELEASE ANALYSIS':'PRE-RELEASE FORECAST (made before the actual number)'));
+  try{cal2Top(d,a,e)}catch(x){}
   if(a.mode==='POST'){
     sec(d,'Actual',a.actual||e.actual||'Not verified');sec(d,'Consensus / previous',[a.consensus,a.previous].filter(Boolean).join(' / ')+(a.revisions?' (revisions: '+a.revisions+')':''));
     sec(d,'Surprise',a.surprise+(a.surprise_text?': '+a.surprise_text:''));sec(d,'Market interpretation',a.interp);sec(d,'Outlook',biasLabel(a,e)+(a.bias.why?'. '+a.bias.why:''));
@@ -2161,6 +2377,7 @@ function details(a,e){
     sec(d,'This forecast is wrong if',a.invalidates);sec(d,'Currency view',biasLabel(a,e)+(a.bias.why?'. '+a.bias.why:''));
     if(a.pairs.length)sec(d,'Pairs',a.pairs.map(p=>p.pair+': '+p.effect).join(' | '));
   }
+  try{cal2Body(d,a,e)}catch(x){}
   if(a.evidence.length){d.append(el('h4','Evidence (FACT = verified, CONSENSUS, ESTIMATE = AI, ASSUMPTION)'));a.evidence.forEach(x=>{const p=el('p');p.append(el('span',x.type,'tag'),document.createTextNode(' '+x.claim+' '));if(x.url)p.append(lnk({url:x.url,title:'source'}));d.append(p)})}
   const all=[...(e.sources||[]),...a.sources];if(all.length){d.append(el('h4','Source links (reported by the AI, open to check)'));const p=el('p');all.forEach(x=>p.append(lnk(x)));d.append(p)}
   d.append(el('p','Analysed '+sastD(a.t)+' '+sastT(a.t)+' SAST. AI forecasts are estimates, not certainties.','mut'));
@@ -2245,7 +2462,7 @@ async function resultCheck(){
     else r.res=rsDecide(null);
   }catch(x){}
   rsBusy=false;rsPut(r)}
-setInterval(()=>{resultCheck().catch(()=>{})},30e3);
+setInterval(()=>{resultCheck().catch(()=>{});reactLearn().catch(()=>{})},30e3);
 window.NEWSX={
   result:()=>{const r=rsGet();return r&&Date.now()-r.t<45*6e4?r:null},checkResult:()=>{const r=rsGet();if(r){r.last=0;rsPut(r)}return resultCheck()},
   status,
@@ -4693,9 +4910,10 @@ function render(){if(!isOpen)return;BX.textContent='';
   el('div','\ud83d\udcf0 Event: '+(e.country==='USD'?'US':e.country)+' '+e.title,'nr'),
   el('div','\u26a0\ufe0f High-impact news. Manage your risk and wait for confirmation before entering.','nw'),
   el('div',tr?"Let's catch the move! \ud83d\udcb0\ud83d\udd25":S.dir==='NO_TRADE'?'No clear edge, so we stay out. Patience pays. \ud83e\uddd8':'The AI is preparing the signal. \u23f3','ng'));
- {const row=el('div',null,'ecr'),cp=S.cf!=null&&(tr||S.dir==='NO_TRADE')&&!(a&&a.nosearch)?'AI confidence '+Math.round(S.cf)+'%'+(a&&a.srcN?' \u00b7 '+a.srcN+' live sources':''):'';
+ {const row=el('div',null,'ecr'),cp=S.cf!=null&&(tr||S.dir==='NO_TRADE')&&!(a&&a.nosearch)?'AI confidence '+Math.round(S.cf)+'% ('+(a&&a.calc&&a.calc.cfKind==='HISTORICAL'?'checked against past results':'uncalibrated estimate')+')'+(a&&a.srcStat?' \u00b7 '+a.srcStat.retrieved+' sources retrieved, '+a.srcStat.independentSources+' independent, '+a.srcStat.publishers+' publishers':(a&&a.srcN?' \u00b7 '+a.srcN+' live sources':'')):'';
   row.append(el('p',cp,'ecs'));const ex=el('button','EXECUTE');ex.type='button';ex.disabled=!tr||exBusy;ex.onclick=()=>doExec(S.dir);row.append(ex);card.append(row)}
  if(S.dir==='NO_TRADE'&&S.why&&!(a&&a.nosearch))card.append(el('p',S.why,'ecs'));
+ if(a&&a.t&&!a.nosearch)card.append(el('small','Analysed '+sastD(a.t)+' '+sastT(a.t)+' SAST'+(a.fresh&&a.fresh.state&&a.fresh.state!=='UNKNOWN'?' \u00b7 sources '+a.fresh.state.toLowerCase():''),'ecs'));
  BX.append(card);
  if(a&&a.nosearch){const em=el('p',a.sfmsg||'Live web search was unavailable, so no signal is given. Tap Re-run AI research.','ecerr');BX.append(em);if(a.sfraw){const dt=el('small',a.sfraw,'ecs');dt.hidden=true;em.onclick=()=>{dt.hidden=!dt.hidden};BX.append(dt)}}
  if(a&&a.nosearch&&(e.forecast||e.previous))BX.append(el('p','Forecast '+(e.forecast||'n/a')+' \u00b7 Previous '+(e.previous||'n/a')+' (from the calendar). The AI numbers are hidden because they could not be checked.','ecs'));
@@ -4703,7 +4921,7 @@ function render(){if(!isOpen)return;BX.textContent='';
   const v=el('div',null,'ecv');[['Forecast',e.forecast||a.consensus],['Previous',a.prev_rev||e.previous],['AI predicts',a.expected.value]].forEach(([h,x])=>{const d=el('div');d.append(el('small',h),el('b',x||'n/a'));v.append(d)});r.append(v);
   if(a.prob)r.append(el('p','Beat '+a.prob.beat+'% \u00b7 In line '+a.prob.inline+'% \u00b7 Miss '+a.prob.miss+'%','ecs'));
   if(a.expected.text)r.append(el('p',a.expected.text,'ecf'));
-  (a.feeds||[]).forEach(f=>{const p=el('p',null,'ecf');p.append(el('b',f.f+': '),document.createTextNode(f.r+' '),el('i',f.l==='USD_STRONG'?'\u2191 USD':f.l==='USD_WEAK'?'\u2193 USD':'neutral',f.l));r.append(p)});
+  (a.feeds||[]).forEach(f=>{const p=el('p',null,'ecf');p.append(el('b',f.f+': '),document.createTextNode(f.r+' ('+(f.d?f.d+', ':'')+'weight '+f.w+', '+(f.v?'verified':'unverified')+') '),el('i',f.l==='USD_STRONG'?'\u2191 USD':f.l==='USD_WEAK'?'\u2193 USD':'neutral',f.l));r.append(p)});
   if(S.why)r.append(el('p','Why: '+S.why,'ecf'));
   const w=el('div',null,'cx ecw');w.append(N.details(a,e));r.append(w);BX.append(r)}
  else if(a&&!a.nosearch)BX.append(el('p','The AI could not find enough data to predict this: '+(a.missing||'unknown'),'ecerr'));
