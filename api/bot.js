@@ -75,6 +75,22 @@ async function handler(req) {
     return { records: keys.length, phones, pushed, failed };
   }
   const UPD = (v) => JSON.stringify({ id: "U" + v, kind: "update", title: "Hello Trader, TEZMO_PRO here!", body: "New update is ready. It's time to print some penny" });
+  /* the owner's self-hosted MT5 bridge address: the PC's watcher script reports its current
+     quick-tunnel URL here every time it (re)starts, so the app always has the live address even
+     after the PC or tunnel restarts and the address changes. Reading it is public (the address is
+     already visible in the app's own source code anyway); writing it needs the owner's admin token. */
+  if (action === "mtgw") {
+    if (req.method === "GET" || !b.url) {
+      const g = (await st.get("mtgw", { type: "json" })) || null;
+      return J({ ok: true, url: g ? g.url : null, at: g ? g.t : null });
+    }
+    if (!isAdmin) return J({ ok: false, reason: "forbidden" }, 403);
+    const u = String(b.url || "").trim();
+    if (!/^https:\/\/[a-z0-9.-]+\.(trycloudflare\.com|[a-z]{2,})$/i.test(u)) return J({ ok: false, reason: "bad_url" }, 400);
+    await st.setJSON("mtgw", { url: u.replace(/\/+$/, ""), t: Date.now() });
+    return J({ ok: true, saved: u });
+  }
+
   if (action === "whoami") return J({ ok: true, owner: isOwner, admin: isAdmin, srv: 2 });
   if (action === "vapid") return J({ ok: true, key: await vapid() });
 
