@@ -14,9 +14,9 @@ import { sha, accessStore, checkAccess } from "../lib/auth.js";
 const env = (k, d = "") => process.env[k] || d;
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "access-control-allow-methods": "POST,OPTIONS" };
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store", ...CORS } });
-const TAGS = ["NFP", "CPI", "PPI", "PMI", "FOMC", "USOPEN"];
+const TAGS = ["NFP", "CPI", "PPI", "PMI", "FOMC", "GDP", "RETAIL", "USOPEN"];
 
-const NAMES = { NFP: "nonfarm payrolls", CPI: "CPI inflation", PPI: "PPI producer prices", PMI: "ISM PMI", FOMC: "FOMC Fed interest rate decision" };
+const NAMES = { NFP: "nonfarm payrolls", CPI: "CPI inflation", PPI: "PPI producer prices", PMI: "ISM PMI", FOMC: "FOMC Fed interest rate decision", GDP: "US GDP growth", RETAIL: "US retail sales" };
 function queriesPost(tag, D) {
   const n = NAMES[tag] || tag;
   return [`${n} ${D} actual result released vs forecast`, `${n} ${D} beats expectations or misses expectations`, `${n} ${D} actual previous forecast data released`, `gold price reaction after ${n} release ${D}`, `dollar index Treasury yields reaction after ${n} ${D}`, `${n} ${D} report details breakdown`].map((q) => ({ q, news: true }));
@@ -32,6 +32,8 @@ function queries(tag, D) {
     PPI: [`PPI report ${D} forecast economists expect core PPI`, `latest CPI report core inflation`, `import prices latest report`, `ISM prices paid index latest`, `producer prices energy commodity costs this month`, `previous PPI report revision last month`],
     PMI: [`PMI ${D} forecast economists expect ISM`, `ISM manufacturing services PMI previous reading new orders employment prices`, `Empire State Philadelphia Fed manufacturing survey latest`, `S&P Global flash PMI United States latest`, `jobless claims consumer spending latest`, `previous ISM PMI report details`],
     FOMC: [`FOMC decision ${D} expectations rate`, `CME FedWatch probabilities this meeting`, `Fed dot plot last meeting statement minutes`, `latest CPI PCE jobs data Fed outlook`, `Fed officials comments inflation labor market this week`, `FOMC dissent expectations press conference preview`],
+    GDP: [`US GDP ${D} forecast growth rate economists expect`, `GDPNow Atlanta Fed estimate latest`, `consumer spending business investment latest report`, `industrial production retail sales latest`, `US economic growth outlook this quarter`],
+    RETAIL: [`US retail sales ${D} forecast economists expect control group`, `consumer confidence spending latest report`, `personal income savings rate latest`, `consumer credit debt latest report`, `US consumer spending outlook this month`],
   }[tag];
   const tail = [`Fed rate cut odds CME FedWatch this week`, `gold price outlook ahead of ${tag} release`, `10-year Treasury yield dollar index DXY today`, `how gold reacted to last ${tag} release`];
   return head.map((q) => ({ q, news: !/^previous/.test(q) })).concat(tail.map((q) => ({ q, news: !/^how gold/.test(q) })));
