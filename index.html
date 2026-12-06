@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="v81"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
+<html lang="en"><head><meta name="app-version" content="v82"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TEZMO PRO EA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TEZMO PRO EA">
@@ -1719,7 +1719,11 @@ const BOT=(function(){
   const dg=el2('small','',''),en=el2('button','','Turn on notifications on this phone'),ub=el2('button','','Send update notification now'),um=el2('small','','');en.type='button';ub.type='button';
   const diag=async()=>{let srv='not reachable';try{const w=await call('whoami');srv=w&&w.srv?'updated':'older version (alerts still work; upload the newest bot.js into the api folder to remove this)'}catch(e){}
    let sw='unsupported';try{if('serviceWorker' in navigator)sw=(await navigator.serviceWorker.getRegistration('/sw.js'))?'running':'not running yet'}catch(e){}
-   dg.textContent='Check: app '+(window.__APPV||'?')+' | server file: '+srv+' | notifications on this phone: '+(window.Notification?Notification.permission:'not supported')+' | background service: '+sw};
+   let mtg='checking...';try{const r=await fetch((window.SITE_BASE?window.SITE_BASE():'')+'/api/bot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'mtgw'})});const j=await r.json();
+     if(j&&j.ok&&j.url){const ageMin=j.at?Math.round((Date.now()-j.at)/60000):null;mtg=j.url+(ageMin!=null?' (reported '+(ageMin<1?'just now':ageMin+' min ago'):'')+')'+(j.url===MT_URL?'':' \u2014 DIFFERENT from what this phone is using ('+MT_URL+'), reload the app')}
+     else mtg='server has no address saved yet \u2014 is the PC watcher script running?'}catch(e){mtg='could not check'}
+   dg.textContent='Check: app '+(window.__APPV||'?')+' | server file: '+srv+' | notifications on this phone: '+(window.Notification?Notification.permission:'not supported')+' | background service: '+sw;
+   const mg=el2('small','','MT5 bridge (server has): '+mtg);dg.insertAdjacentElement('afterend',mg)};
   en.onclick=async()=>{um.textContent='Working...';try{if(window.Notification&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}um.textContent=await regUpd(true);diag()};
   diag();
   ub.onclick=async()=>{const key=ls('ifx_pubkey');if(!key){um.textContent='Save your admin token first.';return}um.textContent='Sending...';
@@ -3912,7 +3916,7 @@ async function accCheck(manual){
  catch(e){const t=+ls('ifx_accok')||0;if(t&&Date.now()-t<72*36e5){window.__acc=true;gHide();return true}
   if(manual)gShow('Could not reach the server. Check your internet and try again.');return false}}
 if($('nks'))$('nks').onclick=()=>{const k=$('nk').value.trim(),m=$('nkm');if(k.length<20){m.textContent='Paste a valid key.';return}const g=/^gsk_/.test(k);ls(g?'ifx_grkey':'ifx_gkey',k);$(g?'grk':'gk').value=k;ls('ifx_sbd','');ls('ifx_nsq','');$('nk').value='';m.textContent='Saved. Now tap Re-run AI research in the economic calendar.'};
-const APP_VERSION='v81';window.__APPV=APP_VERSION;let verAt=0;
+const APP_VERSION='v82';window.__APPV=APP_VERSION;let verAt=0;
 async function verCheck(force){
  if(!/^https?:/.test(location.protocol)||(!force&&Date.now()-verAt<10*60e3))return;verAt=Date.now();
  try{const r=await fetch(location.origin+location.pathname+'?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}});
