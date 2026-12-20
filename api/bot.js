@@ -167,12 +167,13 @@ async function handler(req) {
     const dup = l.find((x) => x.fp === fp && now - x.t < 6 * 36e5);
     if (dup) return J({ ok: true, dup: true, id: dup.id });                           /* published once only */
     const id = "S" + now.toString(36) + crypto.randomBytes(3).toString("hex");
-    const sg = { id, t: now, sym, dir, ot, entry, sl, tp, dec, conf: Math.max(0, Math.min(100, Math.round(+b.conf || 0))), src: String(b.src || "TEZMO PRO").slice(0, 24), tf: String(b.tf || "").slice(0, 60), status: "ACTIVE", fp, sast: sastParts(now) };
+    const calEvent = /^[A-Z]{2,12}$/.test(String(b.calEvent || "")) ? String(b.calEvent) : "";   /* short tag e.g. "NFP", set only for an owner-sent economic-calendar signal */
+    const sg = { id, t: now, sym, dir, ot, entry, sl, tp, dec, conf: Math.max(0, Math.min(100, Math.round(+b.conf || 0))), src: String(b.src || "TEZMO PRO").slice(0, 24), tf: String(b.tf || "").slice(0, 60), status: "ACTIVE", fp, sast: sastParts(now), calEvent };
     l.unshift(sg); await st.setJSON("sig:list", l.slice(0, 100));
 
     /* phones of active clients, in batches; dead subscriptions are removed */
     await vapid();
-    const body = (ot !== "MARKET" ? ot : dir) + " \u2013 " + sym + "\nENTRY: " + f(entry) + "\nSL: " + f(sl) + "\nTP: " + f(tp) + "\nTIME: " + sg.sast.time + " SAST";
+    const body = calEvent ? (calEvent + " signal has been sent \u2705") : ((ot !== "MARKET" ? ot : dir) + " \u2013 " + sym + "\nENTRY: " + f(entry) + "\nSL: " + f(sl) + "\nTP: " + f(tp) + "\nTIME: " + sg.sast.time + " SAST");
     const payload = JSON.stringify({ id, title: "TEZMO PRO EA", body });
     const { blobs } = await st.list({ prefix: "act:" });
     let pushed = 0, failed = 0;
