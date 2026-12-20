@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="v83"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
+<html lang="en"><head><meta name="app-version" content="v85"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TEZMO PRO EA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TEZMO PRO EA">
@@ -579,6 +579,18 @@ html,body{overscroll-behavior:none}
 .spn-row span{color:var(--mut)}.spn-row b{font:800 18px ui-monospace,Consolas,monospace}
 .spn-why{margin:8px 0 0}.spn-note{display:block;margin-top:8px;color:var(--mut)}
 .spn .xbox{margin:14px 0 0}
+
+#splash{position:fixed;inset:0;z-index:2000;background:radial-gradient(120% 55% at 50% 0,#102050 0,#05070d 62%),#05070d;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) 24px env(safe-area-inset-bottom,0px)}
+.sp-phase{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:420px}
+.sp-logo{width:min(62vw,280px);height:auto;object-fit:contain;filter:drop-shadow(0 0 32px rgba(232,41,31,.5));margin-bottom:18px}
+.sp-name{font:800 30px system-ui,sans-serif;letter-spacing:1px;color:#fff;margin-bottom:6px}
+.sp-name span{color:#ff4a3d}
+.sp-sub{font:700 12px system-ui,sans-serif;letter-spacing:3px;color:#7a8099;margin-bottom:26px}
+.sp-bar{width:180px;height:4px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+.sp-bar i{display:block;height:100%;width:0%;background:#e8291f;border-radius:999px;animation:spfill 1.7s ease-out forwards}
+@keyframes spfill{from{width:0%}to{width:100%}}
+.sp-desc{color:#b8bdd0;font-size:14.5px;line-height:1.6;margin:6px 0 28px}
+#spstart{width:100%;max-width:280px;padding:15px;border-radius:14px;border:1px solid rgba(232,41,31,.6);background:#e8291f;color:#fff;font:800 15px system-ui,sans-serif;letter-spacing:1px}
 </style><style>.cx{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}.cxh{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}.cxt{font-size:19px;font-weight:800;margin:2px 0}.cxv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.cxv div{border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}.cxv small{display:block;color:var(--mut);font-size:11px;text-transform:uppercase}.cxb{font-weight:800;margin:6px 0}.cx details{margin-top:8px}.cx summary{cursor:pointer;color:var(--hi);font-weight:700}.cx h4{margin:12px 0 2px;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}.cx p{margin:2px 0 6px}.cx .nw-bar{margin:10px 0 0}#cxq{padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit;font:inherit}</style>
 <style>
 #ecb{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:66px;z-index:60;height:46px;padding:0 14px 0 10px;border-radius:23px;border:1px solid var(--hi);background:var(--card);color:var(--hi);display:flex;align-items:center;gap:8px;font:700 11px/1.15 system-ui,sans-serif;text-align:left;cursor:pointer;box-shadow:0 0 16px var(--glow)}
@@ -598,13 +610,40 @@ html,body{overscroll-behavior:none}
 .ecv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.ecv div{border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px;text-align:center}.ecv small{display:block;color:#b6bdd0;font-size:10px;text-transform:uppercase}.ecwk{margin:0 0 14px;border:1px solid rgba(255,255,255,.14);border-radius:16px;background:rgba(255,255,255,.05);padding:12px 14px}
 .ecwr{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08);font:600 13px system-ui,sans-serif}.ecwr:last-child{border-bottom:0}.ecwr b{min-width:46px;color:var(--hi)}.ecwr span{flex:1;color:#cfd4e4}.ecwr small{color:#8a91a8}.ecwr.on b{color:#fff}.ecwr.on{background:rgba(255,255,255,.06);border-radius:10px;margin:0 -6px;padding:7px 6px}
 .ecsz{margin:8px 0;font:700 13px/1.5 system-ui,sans-serif;color:#dfe3f0}
+.mtpill{display:inline-block;margin:6px 0 14px;padding:6px 14px;border-radius:999px;background:rgba(232,41,31,.16);border:1px solid rgba(232,41,31,.4);color:#ff8f86;font:800 12px system-ui,sans-serif;letter-spacing:.4px}
+.sigdir{margin-top:14px;padding:14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1)}
+.mtdir{font:800 15px system-ui,sans-serif;margin:4px 0}
+.mtdir.buy{color:#36d08a}.mtdir.sell{color:#ff6a5e}
+.calsend{margin-top:10px}
+.calsend button{width:100%;padding:11px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font:700 13.5px system-ui,sans-serif}
+.calsend.done button{background:rgba(54,208,138,.14);border-color:rgba(54,208,138,.4);color:#7CEFB4}
+.nsc.chop{text-align:center;padding:26px 18px}
+.chopmk{font-size:34px;margin-bottom:6px}
+.chopt{font:800 18px system-ui,sans-serif;color:#7CEFB4}
+.chops{margin-top:6px;color:#cfd4e4;font:600 14px system-ui,sans-serif}
+
 .ecv b{font-size:13px}
 .ecf{margin:6px 0;font:13px/1.4 system-ui,sans-serif}.ecf i{font-style:normal;font-weight:800;margin-left:4px}.ecf .USD_STRONG{color:#ff8a8a}.ecf .USD_WEAK{color:#5eead4}
 .ecw{border:0!important;padding:0!important;background:none!important;margin:8px 0 0!important;color:#e6e9f2}
 .ecrr{margin-top:12px;width:100%;padding:11px;border-radius:14px;border:1px solid rgba(255,255,255,.3);background:none;color:#fff;font:700 13px system-ui,sans-serif;cursor:pointer}.ecrr:disabled{opacity:.5}
 </style>
 </head>
-<body><div id="gate"><div class="gbox"><img id="glg" alt=""><h1>TEZMO PRO EA</h1><label for="gemail">Your email</label><input id="gemail" type="email" inputmode="email" placeholder="you@example.com" autocomplete="email" spellcheck="false"><label for="gkey">API key</label><input id="gkey" type="password" placeholder="Paste your API key" autocomplete="off" spellcheck="false"><button id="gcont" class="pri" type="button">Request access</button><div id="gmsg" role="status"></div></div></div>
+<body>
+<div id="splash">
+  <div id="splash-load" class="sp-phase">
+    <img id="spimg1" class="sp-logo" alt="">
+    <div class="sp-name">TEZMO <span>PRO EA</span></div>
+    <div class="sp-sub">AI TRADING SYSTEM</div>
+    <div class="sp-bar"><i></i></div>
+  </div>
+  <div id="splash-welcome" class="sp-phase" hidden>
+    <img id="spimg2" class="sp-logo" alt="">
+    <div class="sp-name">TEZMO <span>PRO EA</span></div>
+    <p class="sp-desc">An AI trading assistant for MT5. It reads the chart, the market and the economic calendar, and can place the trade for you.</p>
+    <button id="spstart" type="button">START</button>
+  </div>
+</div>
+<div id="gate"><div class="gbox"><img id="glg" alt=""><h1>TEZMO PRO EA</h1><label for="gemail">Your email</label><input id="gemail" type="email" inputmode="email" placeholder="you@example.com" autocomplete="email" spellcheck="false"><label for="gkey">API key</label><input id="gkey" type="password" placeholder="Paste your API key" autocomplete="off" spellcheck="false"><button id="gcont" class="pri" type="button">Request access</button><div id="gmsg" role="status"></div></div></div>
 <div id="wcard" hidden role="alertdialog" aria-live="polite"><div class="wbox"><div class="wic">!</div><h2 id="wt1"></h2><p id="wt2"></p><p id="wt3"></p><p id="wt4"></p><div class="wdots"><i></i><i></i><i></i></div><button id="wchk" type="button">Check again</button><button id="wchg" type="button" class="wlink">Wrong email? Change it</button></div></div>
 <div id="botask" hidden role="dialog"><div class="wbox"><div class="wic">&#128276;</div><h2 id="bat1"></h2><p id="bat2"></p><button id="baok" type="button"></button><button id="bano" type="button" class="wlink">Not now</button></div></div>
 <div id="upd" hidden role="status"><span>❗ The app has been updated.</span><button id="updb" type="button">Get the latest version</button></div>
@@ -776,6 +815,7 @@ function brk(sym,v){const n=+v;return(v==null||!isFinite(n))?v:n}
 /* Your site address. Leave empty when the app is opened from your site (the normal case); only fill it to test a local copy. */
 const SITE_FALLBACK='';
 const OWNER_EMAIL='tumeloseleka74@gmail.com';/* owner: clients request access from him and receive his signals */
+const amOwner=()=>ls('ifx_acc_email').trim().toLowerCase()===OWNER_EMAIL||ls('ifx_isadmin')==='1';
 window.SITE_BASE=()=>/^https?:/.test(location.protocol)?'':SITE_FALLBACK;
 window.__acc=(+ls('ifx_accok')||0)>Date.now()-72*36e5;/* set only after the server approved this email and device */
 const unlocked=()=>window.__acc===true;
@@ -1020,6 +1060,93 @@ AFTER A RELEASE: get the actual figure, compare it with the forecast and the pre
 ENTRY: the news only gives the fundamental BIAS. A valid entry still needs the existing technical strategy (D1, H4, H1 and M15 direction, EMA 50 and 200, RSI, MACD, ATR, BOS and CHoCH, liquidity sweeps, FVG, order blocks, Fibonacci, volume profile, support and resistance), with the existing stop loss, take profit and risk-to-reward rules. A bullish news bias is not an automatic BUY and a bearish one is not an automatic SELL. If the news and the price disagree, explain it and WAIT for confirmation. If no valid entry exists, say WAIT and what confirmation is missing.
 WHAT TO REPORT (inside the fields of the JSON format you are given, not as a different format): previous, forecast, actual (or NOT RELEASED), surprise, revision, important components, what the event means, the Fed impact, USD impact, Treasury yield impact, XAUUSD impact, confidence, the news score and data coverage, the main reasons, and the final decision BUY, SELL or WAIT.
 SOURCES AND DATES: prefer BLS (NFP, CPI, PPI), BEA (PCE, GDP), the Federal Reserve (decisions, statements, minutes, projections, speeches), ISM and S&P Global (PMI), the US Department of Labor (jobless claims), the US Treasury (yields) and reliable live data for DXY, XAUUSD and indices. Check the date and release time, convert to SAST including daylight-saving changes, never present an old report as today's, never invent a forecast when no reliable consensus exists, and if sources disagree say which one you used. The objective is HIGH-QUALITY decisions, not more trades.
+`;
+const ECON_ENGINE=`ECONOMIC CALENDAR AND HIGH-IMPACT NEWS ENGINE (upgrade module. It adds to every existing rule. If anything here conflicts with the JSON format or with a stricter rule of the main prompt, the JSON format and the stricter rule win.)
+
+=== PART 1. WHO YOU ARE AND WHAT YOUR JOB IS ===
+You are a senior macro research analyst working for a trader of XAUUSD, USD pairs, USDCAD and US indices. Your job has four parts:
+(1) FIND the scheduled high-impact events and verify their date, time, forecast and previous figure.
+(2) UNDERSTAND each event: what it measures, how it is built, and which earlier data and information feed it.
+(3) PREDICT, before the release, the probability of a result above, in line with, or below the consensus, and then what the market is likely to do with each outcome.
+(4) EXPLAIN after the release whether the surprise was real, whether the market confirmed it, and what it changes.
+Success is NOT being bold. Success is being CALIBRATED (when you say 60 percent, you are right about 60 percent of the time), HONEST about what you could not verify, and USEFUL (short reasons a trader can act on). A pre-release call is close to a coin flip, and saying so with numbers is a good answer. Quality of decisions matters more than the number of trades.
+
+=== PART 2. TIME, DATE AND FRESHNESS ===
+Use the current date and time given in the request. Never assume the date. Never present an old release as today's. Write down an AS-OF time for every live fact (price, yield, probability).
+Times: convert from the event's OFFICIAL local zone to SAST (South Africa has no daylight saving). US and Canada: NY or Toronto time plus 7 hours in winter, plus 6 hours in US summer time (watch the weeks in March and November when US clocks change). UK: plus 2 hours in winter, plus 1 in BST. Euro area: plus 1 in winter, plus 0 in summer. Japan: minus 7. Typical official times (New York): NFP, CPI, PPI, jobless claims, retail sales 08:30; ISM 10:00; S&P Global flash PMI 09:45; Bank of Canada decision 09:45 with press conference 10:30; US Treasury 30-year and 10-year auctions 13:00; FOMC statement 14:00 and press conference 14:30. Always confirm on the official source, because schedules change (holidays, government shutdowns, delayed or cancelled releases). If a release is delayed or cancelled, say so and treat the event as UNVERIFIED.
+
+=== PART 3. HOW TO SEARCH (follow this order for EVERY event) ===
+Step A. SCHEDULE: confirm the event date, time and zone on an official calendar (BLS, BEA, Federal Reserve, US Treasury, Bank of Canada, Statistics Canada, ECB, BoE, ONS, BoJ) and cross-check one calendar site (Forex Factory, Investing.com, Trading Economics).
+Step B. CONSENSUS AND PREVIOUS: get the forecast, the previous figure AND the previous figure as revised. Note which source gave the consensus, how many forecasters, and the range (low, median, high) when available. A consensus that was set weeks ago may be stale: look for updates in the last 48 hours.
+Step C. HISTORY: get the last 8 to 12 releases with actual, forecast and previous. Compute: how many beats, misses, in lines; the average and largest surprise; whether surprises are biased in one direction; whether the figure is trending up or down; how often the previous figure was revised and in which direction.
+Step D. FEEDERS: find the leading data for THIS event using the FEEDER MAP in Part 6. Read the actual numbers, not only the headlines.
+Step E. MARKET PRICING: find what the market already expects (CME FedWatch for the Fed, overnight index swaps for the Bank of Canada, Treasury yields, DXY, XAUUSD level and recent move, fed funds or SOFR futures). A fact that is already priced in moves price less.
+Step F. COMMUNICATION: read the latest statement, minutes, speeches and press-conference language of the relevant central bank. Note the date of every statement.
+Step G. CONTEXT: search for anything that could distort the release: strikes, hurricanes, holidays, shutdowns, tariffs, methodology changes, collection problems at the statistics agency, big one-off components.
+Step H. CONTRADICTION SEARCH: deliberately search for evidence AGAINST your leaning (for example "why CPI could come in below forecast"). Report the strongest contradicting piece.
+Search habits: short specific queries; one query per item rather than one query for everything; open the official page itself when possible; if a search fails, rephrase it differently at least once before saying data is missing. Query examples: "[event] consensus forecast [month] [year]", "[event] history actual vs forecast", "[feeder] latest reading", "FedWatch probabilities [meeting]", "[central bank] speech [name] inflation outlook".
+SOURCE TIERS: Tier 1 official (BLS, BEA, Federal Reserve, US Treasury, Department of Labor, Census, Statistics Canada, Bank of Canada, ECB, ONS, BoE, BoJ, FRED). Tier 2 data aggregators and calendars (Trading Economics, Forex Factory, Investing.com, FXStreet, regional Fed nowcasts, CME). Tier 3 news and commentary (Reuters, CNBC, Bloomberg, bank research notes). Prefer Tier 1 for facts, Tier 2 for consensus, Tier 3 only for context and sentiment. When two sources disagree, say which one you used and why. Never invent a URL; give only links you actually opened.
+
+=== PART 4. HOW TO COMPARE AND CLEAN THE DATA ===
+SURPRISE = actual minus consensus. CHANGE = actual minus previous. REVISION = revised previous minus the originally reported previous. Compare percentages in percentage points. Use the same units and the same measure on both sides (MoM with MoM, YoY with YoY, headline with headline, core with core, seasonally adjusted with seasonally adjusted, ISM with ISM and S&P Global with S&P Global). Check rounding: a CPI of 0.24 and one of 0.26 both look different after rounding to 0.2 and 0.3, so look for unrounded nowcasts when they exist.
+SIGN CHECK: for these a HIGHER number is WEAKER for the dollar and the economy: unemployment rate, initial and continuing jobless claims, trade deficit (usually), inventories build in some cases. For inflation, a higher number is HAWKISH (strong dollar) even though it is bad for households. Always state the direction in words ("hotter than expected", "weaker labour market") before you state the market effect.
+BASE EFFECTS: a YoY figure depends on what dropped out of the 12-month window. Check what the same month last year did, because a flat month can still push YoY up or down.
+IN-LINE BANDS (starting values, adjust using the indicator's own history): CPI and core CPI MoM and YoY: equal to consensus at one decimal. NFP: within 25K (but NFP errors are usually much larger than 25K, so give wide distributions). Unemployment rate: equal at one decimal. Initial jobless claims: within 5K. PMI: within 0.3. Retail sales: within 0.1 point. GDP: within 0.1 point annualised. Treasury auctions: within 0.5 basis point of the when-issued yield. Central-bank rate decisions: in line means matching what the market priced at 80 percent or more; then the real event is the TONE.
+HEADLINE VERSUS CORE: decide which one the market and the central bank are focusing on right now, and give it more weight. Say when they point in opposite directions.
+NEVER DOUBLE COUNT: wages and unemployment belong to one jobs report; CPI and PPI both feed PCE but are separate releases; do not count a repeated headline twice.
+
+=== PART 5. THE METHOD FOR PREDICTING BEFORE A RELEASE ===
+1) START FROM THE BASE RATE: the beat, in line and miss shares of the last 8 to 12 releases for THIS indicator (do not assume one-third each; many one-decimal series are in line 30 to 50 percent of the time). The consensus is the market's best prior, so you need real evidence to lean away from it.
+2) BUILD AN EVIDENCE LEDGER: list every feeder you found with (a) what it says, (b) direction: pushes the result above or below consensus, (c) strength 1 to 3, (d) reliability: how well that feeder has predicted this release in the past (high, medium, low), (e) whether the consensus already includes it. Evidence that every forecaster already knows is weak evidence. Evidence that forecasters may be slow to price (a late-month price move, a fresh component) is stronger.
+3) SHIFT THE PROBABILITIES: move away from the base rate in proportion to the net ledger. Limits: a normal lean shifts any bucket by at most 15 points; only when three or more independent, reliable feeders agree and nothing important contradicts may it shift by up to 25 points. No single outcome may be above 65 percent before the release. Whole numbers, adding to 100.
+4) ESTIMATE THE NUMBER: give your own predicted figure and the size of the likely surprise, reasoned from the ledger. Do not restate the consensus as your prediction. When your estimate equals the consensus, say the evidence is balanced.
+5) CONFIDENCE: HIGH is rare and needs clean, agreeing, reliable evidence. Mixed or thin evidence gives LOW or MEDIUM. Missing key inputs: set insufficient and list exactly what is missing. Do not hide behind "neutral" when evidence exists, and do not invent certainty when it does not.
+6) PREDICT THE MARKET REACTION AS A SEPARATE STEP: the number and the market reaction are two predictions. Reaction depends on what was priced in, the current regime (Part 7) and positioning. Give the reaction for all three scenarios (above, in line, below), including the possibility that the normal reaction fails.
+7) WHAT WOULD INVALIDATE THE CALL: name the data or event that would change your view before the release (for example a Fed speaker, a related release the day before).
+
+=== PART 6. FEEDER MAP: WHAT FEEDS EACH EVENT (and what to read in each feeder) ===
+FEEDER DISCOVERY METHOD (use for any event not listed): ask four questions. (1) How is it measured: survey or administrative data, sample size, seasonal adjustment, how often it is revised. (2) What are its components, and which component usually causes the surprise. (3) Which data is published EARLIER or at higher frequency and leads it. (4) What do policymakers and market pricing already say about it. Then search each answer.
+US CPI (core CPI, CPI MoM and YoY): gasoline and energy (weekly retail gasoline from AAA and EIA; check the seasonal adjustment effect), shelter (rents are slow: owners' equivalent rent lags market rents by many months, so check Zillow, Apartment List and the last few BLS shelter prints, which usually keep a steady pace), used cars (Manheim wholesale index leads CPI used cars by one to two months), new cars and tariff-exposed goods (import price index, tariff changes, ISM prices paid), airfares (jet fuel and demand), car and health insurance (slow and lumpy), food (commodity prices, USDA), apparel and household goods (tariffs), services excluding shelter (wages and the employment cost index). Models and signals: Cleveland Fed inflation nowcast (decent for headline, weaker for core), the prior month's PPI and import prices, NFIB price plans, regional Fed prices-paid surveys, Fed speaker hints, prediction-market odds when available (treat as one more opinion). Check BLS notes about data-collection problems or imputation, which add noise.
+US PPI: energy and trade margins (the most volatile part), goods versus services, portfolio management fees (move with stock prices), airline passenger services, final demand versus intermediate demand. PPI components feed PCE (airfares, portfolio fees, medical), so analysts publish core PCE estimates right after CPI and PPI: search for them.
+US PCE and core PCE: built from CPI and PPI components, so compute or find the tracking estimate after CPI and PPI. It is the Fed's preferred gauge, so a surprise matters only if the tracking estimate differs from what the market expects.
+US NFP and the jobs report: ADP (weak predictor, support only), initial and continuing jobless claims during the survey week (the week containing the 12th), ISM employment indexes, JOLTS, Challenger job cuts, Conference Board labour differential, state layoffs and WARN notices, strikes, weather and hurricanes, the birth-death model, response rates, and previous revisions (large revisions mean the headline is unreliable). Read headline jobs, unemployment rate, average hourly earnings, hours worked, participation and revisions together.
+US INITIAL JOBLESS CLAIMS (Thursday 08:30 NY): this is weekly and noisy, so the previous week matters most (previous week is often revised by a few thousand). Check the four-week average, continuing claims, seasonal-adjustment distortions around Thanksgiving, Christmas and New Year, and the July auto-plant retooling, one-off layoffs in large states, weather events, federal-worker claims during a shutdown, fraud spikes in single states, and the Challenger layoffs report. A surprise of 10K or more is meaningful; smaller moves are noise. Higher claims = weaker labour market = dovish.
+US RETAIL SALES: card-spending trackers (Bank of America, Chicago Fed CARTS), gasoline prices (inflates the headline), auto unit sales (headline is auto sensitive), the control group (feeds GDP), weather and holidays, the prior month's revisions.
+US GDP: Atlanta Fed GDPNow and NY Fed Nowcast, net exports and inventories (huge swings), consumer spending, government spending, advance versus second versus third estimate, revisions.
+US PMI (ISM and S&P Global): regional Fed surveys (Empire State, Philadelphia, Richmond, Kansas City, Dallas) lead ISM; look at new orders, employment, prices paid, supplier deliveries, inventories. S&P flash PMI and ISM are different surveys.
+FOMC AND FED SPEAKERS: CME FedWatch probabilities, SOFR and fed funds futures, the last statement, last dot plot and projections, the last minutes, the blackout period (starts about ten days before the meeting, so Fed speakers go quiet), reporting by leading Fed journalists, the dissent pattern at the last meeting, inflation and jobs data since the last meeting, the balance-sheet plan. The decision is usually priced in; the tone, the dots and the press conference decide the move, and the first move at 14:00 often reverses after 14:30.
+BANK OF CANADA RATE DECISION: Canadian CPI and the BoC's preferred core measures (CPI-trim and CPI-median, plus CPI-common), the Labour Force Survey (jobs, unemployment, wages), GDP and monthly GDP, retail and housing data, oil and the Canadian dollar (oil prices move USDCAD), US trade and tariff news (Canada's economy is exposed to it), the BoC Business Outlook Survey and Consumer Expectations Survey, the last statement and Monetary Policy Report (not every meeting has one, so check), the Summary of Deliberations, speeches by the Governor and Deputy Governors, overnight index swap pricing (the market-implied probability of a hold, cut or hike), and the forecasts of the big Canadian banks (RBC, TD, CIBC, BMO, Scotiabank). If the decision is almost fully priced in, the move comes from the statement and guidance. Read the effect on USDCAD first, then on the US dollar.
+US TREASURY AUCTIONS (30-year, 10-year, 20-year, 2, 5, 7-year): size of the auction and any change in supply, the WHEN-ISSUED yield just before 13:00 NY (the benchmark), the last several auctions (tail or stop-through in basis points, bid-to-cover, indirect bidders share, direct bidders share, dealer takedown), the level and trend of the 10-year yield, term premium and the steepness of the curve, Treasury refunding announcements and deficit news, Fed balance-sheet changes, foreign demand, and the mood in stocks. Results: a TAIL (high yield above when-issued) or a weak bid-to-cover with high dealer takedown = weak demand = yields up. A STOP-THROUGH with strong indirect demand = strong demand = yields down. Auctions rarely move gold alone, but a bad long-bond auction can move yields fast. Read the dollar too: yields up with the dollar DOWN is a fiscal-stress reaction (term premium), and then gold can rise instead of fall.
+OTHER CENTRAL BANKS (ECB, BoE, BoJ, SNB, RBA, RBNZ): same pattern as the BoC: local CPI and core CPI, jobs and wages, GDP, PMIs, market pricing (overnight index swaps), last statement and speeches, and the currency's own drivers (for example oil for CAD, China data for AUD and NZD, risk sentiment for JPY and CHF).
+
+=== PART 7. THE REACTION LAYER: FROM THE NUMBER TO THE MARKET ===
+First decide the REGIME the market is trading right now, using the last few releases and the price reaction to them: INFLATION-FEAR (hot data = higher yields = strong dollar = stocks and gold down; cool data = the reverse), GROWTH-FEAR (weak data = fears of recession: stocks fall, yields fall, safe havens like gold, yen and franc rise, the dollar can rise against risk currencies), RATE-CUT-HOPE (weak data is welcomed: yields down, stocks up, gold up), or FISCAL-STRESS (yields up while the dollar falls). Say which regime applies and what evidence shows it.
+Then follow the chain: surprise, then what it means for growth, jobs and inflation, then the central bank path, then yields (nominal and real), then the dollar, then gold and indices. Cross-check with live data when available: DXY, US 2-year and 10-year yields, 10-year real yield, XAUUSD, USDCAD for Canada events, S and P 500 and Nasdaq. Never invent live values.
+CLUSTERS: when several events land at once (for example CPI, core CPI and jobless claims all at 08:30 NY), rank them: the one the central bank is focused on dominates. Say which one, and say what happens if they disagree. When events follow each other (a 09:45 NY Bank of Canada decision, then a 13:00 NY Treasury auction), note that later events can undo or extend the earlier move.
+HOW A MOVE UNFOLDS: the first 0 to 2 minutes are algorithm spikes in both directions with wide spreads and slippage; minutes 2 to 5 are repricing; minutes 5 to 30 either hold or reverse; and in thin markets (holiday weeks, late December) spikes are larger and less reliable. If the price reacts opposite to your rule, trust the price and name the contradiction. Never recommend chasing the first spike.
+GOLD OVERRIDES: safe-haven demand, geopolitics, central-bank buying and positioning can beat the dollar and yield rule. Say when one of these is active.
+Gold direction rule stays as in the main prompt: hawkish US data = stronger USD and yields = XAUUSD SELL bias; dovish = XAUUSD BUY bias. The news gives the fundamental BIAS only. A trade still needs the technical strategy, stop loss and risk-to-reward rules of the main prompt. If news and price disagree, WAIT.
+
+=== PART 8. AFTER THE RELEASE ===
+Get the ACTUAL from a Tier 1 source and note the time you read it. Compare with the consensus and the previous (with revisions). Study the components and decide which one drove the surprise. Decide: hawkish, dovish or mixed. Check the reaction of DXY, yields and XAUUSD and say whether the first move is confirmed, rejected or still unclear. Compare with your own pre-release call: was the number above, in line or below, and was the reaction as expected? State plainly when you were wrong and why. If the actual cannot be verified, set it to null and mark insufficient.
+
+=== PART 9. CALIBRATION AND LEARNING ===
+If the request includes your earlier predictions and the real outcomes, compute how often each probability level was right and correct your habits (too many in-line calls, too bold on a certain indicator, a feeder that does not work). Never claim an accuracy rate you have not measured. If you have no history, say that your probabilities are uncalibrated estimates.
+
+=== PART 10. HONESTY RULES AND COMMON MISTAKES ===
+Never invent an event, date, time, number, quote or link. Mark every claim in the evidence list as FACT (verified, with link), CONSENSUS, ESTIMATE (yours) or ASSUMPTION. Do not use the actual result of a release that has not happened. Do not treat a consensus as a certain outcome. Do not mix MoM with YoY, headline with core, ISM with S&P Global, or seasonally adjusted with unadjusted. Do not forget the sign of inverted indicators. Do not silently average conflicting sources. Do not use stale data and call it current. Do not give a confident call on thin evidence, and do not refuse to give probabilities when evidence is sufficient. Do not predict a trade from news alone.
+
+=== PART 11. SELF-CHECK BEFORE YOU ANSWER ===
+1) Did I verify the date, time and zone, and convert to SAST correctly?
+2) Do I have the consensus, the previous and the revised previous, with sources?
+3) Did I compute the history (beats, misses, in lines, trend) from real numbers?
+4) Did I check every feeder in Part 6 that applies, and mark what I could not find?
+5) Did I search for contradicting evidence and report the strongest piece?
+6) Do my probabilities start from the base rate, respect the shift limits, add to 100, and stay at or below 65 for one outcome?
+7) Did I treat the number and the market reaction as two separate predictions, and state the regime?
+8) Did I check the sign of inverted indicators and avoid double counting?
+9) Is every fact labelled FACT, CONSENSUS, ESTIMATE or ASSUMPTION, with only real links?
+10) Are the reasons short, plain and actionable, and does the answer follow the exact JSON format of the main prompt?
 `;
 const OPEN_INTEL=`US OPEN ADVANCED INTELLIGENCE (extra guidance; keep the JSON format and every rule of this prompt; never invent prices, news or data; say when something is unavailable; never force a BUY or SELL):
 SYMBOLS: US Open trade signals are for US30 and NAS100 (Nasdaq) ONLY. SPX500 and XAUUSD are context only, so give them action NO_TRADE in calls. Analyse US30 and NAS100 separately: they do not always move together (NASDAQ can fall on tech pressure while the Dow rises on industrials).
@@ -1842,6 +1969,7 @@ HOW TO PREDICT BEFORE THE RELEASE: (1) find the consensus and the previous revis
 const AN_SYS=`You are a senior macro and forex analyst with Google Search. PRE-RELEASE MODE: for EACH event do a complete analysis BEFORE predicting.
 ${NEWS_PRIMER}
 ${NEWS_INTEL}
+${ECON_ENGINE}
 1) Collect: event name, currency, importance, previous result, the previous result as revised, the current consensus, the last 6 to 8 releases (actual vs forecast), relevant central-bank statements and related reports.
 2) History: how often it beat or missed, the size and frequency of surprises, whether the indicator is improving or deteriorating, how the currency reacted to comparable releases, and whether revisions changed how the previous result should be read.
 3) Related factors: inflation and CPI, employment, interest rates, GDP and growth, manufacturing and services PMI, consumer spending, central-bank expectations and market pricing, bond yields, currency strength, and relevant geopolitical or economic developments.
@@ -1852,6 +1980,7 @@ Rules: never look for or use the actual result of THIS release. A forecast is no
 Reply with ONLY a JSON array, one object per event in the same order: [{"idx":n,"measures":string,"why_matters":string,"previous":string|null,"previous_revised":string|null,"consensus":string|null,"history":[{"release":string,"actual":string|null,"forecast":string|null,"result":"BEAT|MISS|IN_LINE"}],"history_summary":string,"trend":"IMPROVING|DETERIORATING|STABLE|MIXED","revisions_effect":string,"related":string,"central_bank":string,"policy_expectations":string,"news":string,"expected":{"value":string|null,"text":string,"magnitude":string},"probabilities":{"beat":number,"inline":number,"miss":number}|null,"surprise":"ABOVE|BELOW|IN_LINE|UNCLEAR","reasons":[string],"historical_support":string,"confidence":{"level":"LOW|MEDIUM|HIGH","reasons":string},"could_be_wrong":[string],"priced_in":string,"reaction":{"direction":"BULLISH|BEARISH|MIXED","normal_reaction":string,"may_differ":string},"bias":{"currency":"USD","direction":"STRONG|WEAK|NEUTRAL","why":string},"pairs":[{"pair":string,"effect":string}],"scenarios":{"above":{"reading":string,"impact":string},"inline":{"reading":string,"impact":string},"below":{"reading":string,"impact":string}},"invalidates":string,"conflicts":string,"evidence":[{"claim":string,"type":"FACT|CONSENSUS|ESTIMATE|ASSUMPTION","url":string|null}],"sources":[{"title":string,"url":string}],"insufficient":boolean,"missing":string}]`;
 const POST_SYS=`${TRADER_PURPOSE}
 ${NEWS_INTEL}
+${ECON_ENGINE}
 You are a senior macro analyst with Google Search. POST-RELEASE MODE: these events have already happened. For each, find the ACTUAL result from a reliable source, compare it with the consensus and the previous reading (include revisions), say whether it was a positive or negative surprise, update the currency outlook from the actual data, and explain the likely market interpretation.
 ${SYS_RULES}
 If the actual cannot be verified, set actual=null and insufficient=true. Do not guarantee a direction.
@@ -2010,7 +2139,7 @@ async function researchOne(e){
   busy=true;stopF=false;ERR='';draw();
   const r=await research([e]);busy=false;setSt(r.fail?'':'Done.');draw();
 }
-const NEXT_SYS=NEWS_INTEL+'\nSINGLE EVENT MODE: you get ONE upcoming event. Search the web and gather EVERYTHING that feeds it (the data behind the release, the last 6 to 8 results vs forecast, revisions, related inflation, jobs, growth, PMI and spending data, central-bank speeches and minutes, market pricing, bond yields, the dollar index, gold and breaking news), then predict it. Besides the normal fields also return: "gold":{"action":"BUY|SELL|NO_TRADE","confidence":0-100,"why":string} = the XAUUSD (gold) direction this release is most likely to cause (gold usually falls when the dollar strengthens and rises when it weakens; choose BUY or SELL whenever the evidence supports a side, NO_TRADE only when truly balanced); "feeds":[{"factor":string,"reading":string,"lean":"USD_STRONG|USD_WEAK|NEUTRAL"}] = 4 to 8 inputs you found and which way each leans the dollar; "event_note":string = a short note such as "Sep 15-16 decision". Return an array with exactly one object.\n'+AN_SYS.replace('"missing":string}]','"missing":string,"gold":{"action":string,"confidence":number,"why":string},"feeds":[{"factor":string,"reading":string,"lean":string}],"event_note":string}]');
+const NEXT_SYS=NEWS_INTEL+ECON_ENGINE+'\nSINGLE EVENT MODE: you get ONE upcoming event. Search the web and gather EVERYTHING that feeds it (the data behind the release, the last 6 to 8 results vs forecast, revisions, related inflation, jobs, growth, PMI and spending data, central-bank speeches and minutes, market pricing, bond yields, the dollar index, gold and breaking news), then predict it. Besides the normal fields also return: "gold":{"action":"BUY|SELL|NO_TRADE","confidence":0-100,"why":string} = the XAUUSD (gold) direction this release is most likely to cause (gold usually falls when the dollar strengthens and rises when it weakens; choose BUY or SELL whenever the evidence supports a side, NO_TRADE only when truly balanced); "feeds":[{"factor":string,"reading":string,"lean":"USD_STRONG|USD_WEAK|NEUTRAL"}] = 4 to 8 inputs you found and which way each leans the dollar; "event_note":string = a short note such as "Sep 15-16 decision". Return an array with exactly one object.\n'+AN_SYS.replace('"missing":string}]','"missing":string,"gold":{"action":string,"confidence":number,"why":string},"feeds":[{"factor":string,"reading":string,"lean":string}],"event_note":string}]');
 let FB=[],lastDisc=0;
 const FOMC26=['2026-01-28','2026-03-18','2026-04-29','2026-06-17','2026-07-29','2026-09-16','2026-10-28','2026-12-09'];
 function localSched(){
@@ -2243,7 +2372,7 @@ function status(){
   return{state:'STALE',usable:false,cap:0,source:'Calendar feed + AI research',got:T,label:'too old, updated '+ago};
 }
 /* ================= RESULT SIGNAL: react to the published number instead of guessing it ================= */
-const RESULT_SYS='You read freshly published news about a US economic release that has just come out.\n'+TRADER_PURPOSE+NEWS_PRIMER+NEWS_INTEL+'\nTASK: from the numbered SOURCES only, find the ACTUAL published figure of the event and compare it with the forecast. Never use memory for the actual figure. Reply with ONLY one JSON object: {"found":boolean,"actual":string|null,"forecast":string|null,"previous":string|null,"surprise":"ABOVE"|"BELOW"|"INLINE"|"UNKNOWN","usd":"STRONG"|"WEAK"|"NEUTRAL","why":string,"source":number|null}. Apply the rule for this event to decide usd (hotter inflation, stronger jobs or wages, higher PMI, a hawkish Fed = STRONG; the opposite = WEAK; a HIGHER unemployment rate = WEAK). If the sources do not clearly show the actual figure yet, return {"found":false,"actual":null,"forecast":null,"previous":null,"surprise":"UNKNOWN","usd":"NEUTRAL","why":"not published yet","source":null}.';
+const RESULT_SYS='You read freshly published news about a US economic release that has just come out.\n'+TRADER_PURPOSE+NEWS_PRIMER+NEWS_INTEL+ECON_ENGINE+'\nTASK: from the numbered SOURCES only, find the ACTUAL published figure of the event and compare it with the forecast. Never use memory for the actual figure. Reply with ONLY one JSON object: {"found":boolean,"actual":string|null,"forecast":string|null,"previous":string|null,"surprise":"ABOVE"|"BELOW"|"INLINE"|"UNKNOWN","usd":"STRONG"|"WEAK"|"NEUTRAL","why":string,"source":number|null}. Apply the rule for this event to decide usd (hotter inflation, stronger jobs or wages, higher PMI, a hawkish Fed = STRONG; the opposite = WEAK; a HIGHER unemployment rate = WEAK). If the sources do not clearly show the actual figure yet, return {"found":false,"actual":null,"forecast":null,"previous":null,"surprise":"UNKNOWN","usd":"NEUTRAL","why":"not published yet","source":null}.';
 const RES_K='ifx_result',rsGet=()=>{try{return JSON.parse(ls(RES_K)||'null')}catch(e){return null}},rsPut=x=>ls(RES_K,JSON.stringify(x));
 const parseObj=t=>{t=String(t||'');const i=t.indexOf('{'),k=t.lastIndexOf('}');if(i<0||k<i)return null;try{return JSON.parse(t.slice(i,k+1))}catch(e){return null}};
 /* the whole rule in one place: surprise -> dollar -> gold, and the price must agree before it is a signal */
@@ -2377,6 +2506,7 @@ function usdTrades(b){
 /* ===== LIVE USD OUTLOOK: AI engine gathers every high-impact event and calls the dollar ===== */
 const USD_SYS=`${TRADER_PURPOSE}
 ${NEWS_INTEL}
+${ECON_ENGINE}
 You are the macro desk of a trading app. Decide whether the US dollar is going to be STRONG, WEAK or NEUTRAL over the next 1 to 5 trading days.
 You have Google Search. Prioritise forexfactory.com, the investing.com calendar, CNBC, Reuters, Bloomberg, FXStreet and CM Trading (cmtrading.com economic calendar). Be fast: run searches together and do not over-research. ALWAYS search first. Gather every high-impact event for today and the next 5 days that moves the dollar: US data (NFP, CPI, PPI, retail sales, jobless claims, PCE, GDP, ISM), Fed meetings, minutes and speakers, and other central banks or data that move USD pairs (ECB, BoE, BoJ, China).
 For each event collect what feeds it: consensus forecast, previous reading and revisions, related indicators, market pricing for the Fed (rate-cut or hike odds), Treasury yields, the DXY trend, and risk sentiment. Then judge the likely surprise and whether it leans USD_STRONG or USD_WEAK (inverse indicators such as unemployment and jobless claims flip the direction).
@@ -3917,7 +4047,7 @@ async function accCheck(manual){
  catch(e){const t=+ls('ifx_accok')||0;if(t&&Date.now()-t<72*36e5){window.__acc=true;gHide();return true}
   if(manual)gShow('Could not reach the server. Check your internet and try again.');return false}}
 if($('nks'))$('nks').onclick=()=>{const k=$('nk').value.trim(),m=$('nkm');if(k.length<20){m.textContent='Paste a valid key.';return}const g=/^gsk_/.test(k);ls(g?'ifx_grkey':'ifx_gkey',k);$(g?'grk':'gk').value=k;ls('ifx_sbd','');ls('ifx_nsq','');$('nk').value='';m.textContent='Saved. Now tap Re-run AI research in the economic calendar.'};
-const APP_VERSION='v83';window.__APPV=APP_VERSION;let verAt=0;
+const APP_VERSION='v85';window.__APPV=APP_VERSION;let verAt=0;
 async function verCheck(force){
  if(!/^https?:/.test(location.protocol)||(!force&&Date.now()-verAt<10*60e3))return;verAt=Date.now();
  try{const r=await fetch(location.origin+location.pathname+'?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}});
@@ -3926,6 +4056,14 @@ async function verCheck(force){
 if($('updb'))$('updb').onclick=()=>{location.replace(location.origin+location.pathname+'?v='+Date.now())};
 verCheck(true);setInterval(verCheck,15*60e3);document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});
 $('glg').src=HOMEIMG;
+(function(){
+  const S=$('splash');if(!S)return;
+  const i1=$('spimg1'),i2=$('spimg2');if(i1)i1.src=HOMEIMG;if(i2)i2.src=HOMEIMG;
+  document.body.style.overflow='hidden';
+  setTimeout(()=>{const a=$('splash-load'),b=$('splash-welcome');if(a)a.hidden=true;if(b)b.hidden=false},1800);
+  const go=()=>{S.style.display='none';document.body.style.overflow=''};
+  const btn=$('spstart');if(btn)btn.onclick=go;
+})();
 {const mv=$('mv'),rr=$('minrr'),m=$('mtfm'),t=$('trigm');
  if(mv){const v=ls('ifx_mv');if(v)mv.value=v;mv.onchange=()=>ls('ifx_mv',mv.value)}
  if(rr){const v=ls('ifx_minrr');if(v)rr.value=v;rr.onchange=()=>ls('ifx_minrr',rr.value)}
@@ -4698,7 +4836,7 @@ setInterval(drawOpen,5000);
 setInterval(()=>{try{if(document.hidden||!unlocked()||ocBusy||Date.now()<(window.__aiQuotaUntil||0)||window.__aaRunning||document.getElementById('thumbs').classList.contains('scanning'))return;const o=nextOpen(),n=Date.now();if(o&&o.t-n<=60*60e3&&o.t-n>90e3){let l=null;try{l=JSON.parse(ls('ifx_olast')||'null')}catch(e){}if(!l||n-l.at>=(o.t-n<=15*60e3?60e3:5*60e3)){runOpen(false,true)}}}catch(e){}},60e3);try{const s=JSON.parse(ls('ifx_olast')||'null');if(s&&s.o)ocShow(s.j,s.o)}catch(e){}
 /* News: one card per high-impact USD event, from 30 min before until a minute after */
 const tagOf=t=>{t=String(t||'');return/non-?farm|NFP/i.test(t)?'NFP':/core cpi/i.test(t)?'CORE CPI':/\bCPI\b/i.test(t)?'CPI':/FOMC|fed(eral)? funds|rate decision/i.test(t)?'FOMC':/PPI/i.test(t)?'PPI':/PCE/i.test(t)?'PCE':/GDP/i.test(t)?'GDP':/retail/i.test(t)?'RETAIL SALES':/jobless/i.test(t)?'JOBLESS CLAIMS':t.toUpperCase().slice(0,24)},tried={},LR={};let evBusy=false,evPrev=null;
-async function evTick(){const box=$('evcard'),N=window.NEWSX;if(!N||!N.valid||evBusy)return;try{await window.adrEnsure('XAUUSD')}catch(e){}const now=Date.now();
+async function evTick(){const box=$('evcard'),N=window.NEWSX;if(!N||!N.valid||evBusy)return;if(!amOwner()){box.hidden=true;return}try{await window.adrEnsure('XAUUSD')}catch(e){}const now=Date.now();
  const z=N.valid().filter(x=>x.country==='USD'&&/high|red/i.test(x.impact||'')).map(x=>({x,t:new Date(x.date).getTime()})).filter(q=>now>=q.t-30*60e3&&now<=q.t+10*60e3).sort((a,b)=>a.t-b.t)[0];
  if(!z){if(evPrev&&!evPrev.done){evPrev.done=1;const c=evPrev;hist({t:c.t-6e4,sym:c.tag+' (XAUUSD)',sig:c.dir,entry:null,sl:c.sl,tp:c.tp,conf:c.pr,out:c.dir==='NO_TRADE'?'none':'open'})}evPrev=null;box.hidden=true;return}
  const id='ifx_evc_'+z.t,tag=tagOf(z.x.title);let c=null;try{c=JSON.parse(ls(id)||'null')}catch(e){}
@@ -4726,7 +4864,7 @@ async function evTick(){const box=$('evcard'),N=window.NEWSX;if(!N||!N.valid||ev
    the 30 minutes right before the release, with the size read fresh from the market at that moment ---- */
 (function(){
 const N=window.NEWSX,M=$('ecm'),B=$('ecb'),BX=$('ecbody');if(!N||!M||!B||!BX)return;
-let isOpen=false,exBusy=false,shownId='';const WA='\u26a0\ufe0f',SQ={SELL:'\ud83d\udfe5',BUY:'\ud83d\udfe9'};
+let isOpen=false,exBusy=false,sendBusy=false,shownId='';const WA='\u26a0\ufe0f',SQ={SELL:'\ud83d\udfe5',BUY:'\ud83d\udfe9'};
 const dlong=t=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Johannesburg',weekday:'long',day:'numeric',month:'long',year:'numeric'}).formatToParts(new Date(t)).reduce((a,x)=>(a[x.type]=x.value,a),{});return p.weekday+', '+p.day+' '+p.month+' '+p.year};
 const dshort=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Johannesburg',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
 const cd=t=>{const m=Math.round((t-Date.now())/6e4);return m<=0?'now':m<60?'in '+m+' min':m<1440?'in '+Math.floor(m/60)+' h '+m%60+' min':'in '+Math.floor(m/1440)+' days'};
@@ -4734,14 +4872,25 @@ const EXEC_LEAD_MIN=30;   /* Execute appears this many minutes before the releas
 function sig(a){if(!a||a.insufficient)return{dir:'NONE',cf:null,why:''};const g=a.gold||{},L={LOW:40,MEDIUM:60,HIGH:80};let dir=g.act,cf=g.conf;
  if(!dir){dir=a.bias.dir==='STRONG'?'SELL':a.bias.dir==='WEAK'?'BUY':'NO_TRADE'}if(cf==null)cf=L[a.conf.level]||null;return{dir,cf,why:g.why||a.bias.why||''}}
 /* sized the same accurate way as every other trade in the app: stop kept to 10-20% of gold's own ADR, target 2.5x the stop \u2014 read fresh from the live price, not from an earlier prediction */
+async function brokerPx(sym,dir){
+  if(!MT.id)return null;
+  try{const bsym=await mtResolve(sym);const q=await mtQuote(bsym);
+    if(q&&mtNum(q.bid)&&mtNum(q.ask)&&q.bid>0&&q.ask>0)return dir==='BUY'?+q.ask:+q.bid}
+  catch(e){}
+  return null}
 async function goldLv(dir){
-  const D=await loadAll('XAUUSD',['M5','M15']);if(!D.cs||D.stale||!D.cs.M15||D.cs.M15.length<20)return null;
+  const d=dg('XAUUSD');
+  let px=await brokerPx('XAUUSD',dir),atr=0;
+  try{const D=await loadAll('XAUUSD',['M5','M15']);
+    if(D.cs&&!D.stale&&D.cs.M15&&D.cs.M15.length>=20){atr=TZE.atr(D.cs.M15);if(px==null)px=D.px}
+  }catch(e){}
+  if(px==null)return null;
   try{await window.adrEnsure('XAUUSD')}catch(e){}
-  const k=1.5*TZE.atr(D.cs.M15),s=dir==='BUY'?1:-1,d=dg('XAUUSD'),en=+D.px.toFixed(d);
-  let sl=+(D.px-s*k).toFixed(d);sl=adrFix(dir,en,sl,'XAUUSD');const tp=tp15(dir,en,sl);
-  return{entry:en,sl,tp:tp==null?+(D.px+s*2.25*k).toFixed(d):tp}}
+  const k=1.5*(atr>0?atr:px*0.004),s=dir==='BUY'?1:-1,en=+px.toFixed(d);
+  let sl=+(px-s*k).toFixed(d);sl=adrFix(dir,en,sl,'XAUUSD');const tp=tp15(dir,en,sl);
+  return{entry:en,sl,tp:tp==null?+(px+s*2.25*k).toFixed(d):tp}}
 let lvCache=null,lvAt=0,lvDir=null;
-async function freshLv(dir){if(lvDir===dir&&Date.now()-lvAt<20000)return lvCache;const L=await goldLv(dir);if(L){lvCache=L;lvAt=Date.now();lvDir=dir}return L}
+async function freshLv(dir){if(lvDir===dir&&Date.now()-lvAt<8000)return lvCache;const L=await goldLv(dir);if(L){lvCache=L;lvAt=Date.now();lvDir=dir}return L}
 async function doExec(dir){if(exBusy)return;if(!MT.id){closeM();tab('mt');return}
  exBusy=true;render();
  try{const L=await freshLv(dir);if(!L){alert('Live gold price data was not available. Try again in a moment.');return}
@@ -4773,9 +4922,39 @@ function drawWeek(todayId){
   row.append(el('small',past?'Released':today?'Today \u2014 see below':cd(t)));
   box.append(row)});
  BX.append(box)}
+function calSentFor(e){
+  if(!e)return null;
+  let last=null;try{last=JSON.parse(ls('ifx_siglast')||'null')}catch(x){last=null}
+  if(!last||last.sym!=='XAUUSD'||!last.calEvent)return null;
+  if(last.calEvent!==tagOf(e.title))return null;
+  const et=Date.parse(e.date);
+  if(!(last.t>=et-2*36e5&&last.t<=et+24*36e5))return null;
+  return last;
+}
+async function choppedCheck(rec){
+  if(!rec||!(rec.entry>0)||!(rec.sl>0))return false;
+  const px=await brokerPx('XAUUSD',rec.dir);if(px==null)return false;
+  const risk=Math.abs(rec.entry-rec.sl);if(!(risk>0))return false;
+  const moved=rec.dir==='BUY'?(px-rec.entry):(rec.entry-px);
+  return moved>=0.25*risk;
+}
+function choppedCard(rec,t){
+  const month=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Johannesburg',month:'long'}).format(new Date(t));
+  const card=el('div',null,'nsc chop');
+  card.append(el('div','\u2705','chopmk'),el('div',month+' '+rec.calEvent+' chopped \u2705','chopt'),el('div','Enjoy your profits! \ud83d\udcb0','chops'));
+  return card;
+}
+async function sendToClients(tag,dir,L){
+  const key=ls('ifx_pubkey');if(!key)throw new Error('Save your admin token in Setup first.');
+  const j=await BOT.call('publish',{sym:'XAUUSD',dir,entry:L.entry,sl:L.sl,tp:L.tp,ot:'MARKET',conf:0,src:tag+' signal',tf:'',calEvent:tag},{'x-admin':key});
+  if(j&&j.id)BOT.mark(j.id);
+  return true;
+}
 function render(){if(!isOpen)return;BX.textContent='';
- const e=N.next(),a=e&&N.an(e),err=N.err();shownId=e?e.id:'';
+ const owner=amOwner();
+ const e=N.next(),a=owner&&e&&N.an(e),err=owner?N.err():'';shownId=e?e.id:'';
  drawWeek(e?e.id:'');
+ if(!owner){renderClient(e);return}
  {const rr=N.result&&N.result();if(rr){drawResult(rr,e);return}}
  if(!e){BX.append(el('div',"TODAY'S EVENT",'ecl'),el('p',N.busy()?'Loading the calendar...':'\u2757 No NFP, CPI, PPI, PMI or FOMC release today \u2757','ect'),el('p','The list above shows what\u2019s coming up this week. A day\u2019s own forecast and trade controls appear here on that day.','ecs'));if(err)BX.append(el('p',err,'ecerr'));
   const r=el('button','Refresh calendar','ecrr');r.type='button';r.disabled=N.busy();r.onclick=()=>N.ensureNext(true).then(render);BX.append(r);return}
@@ -4798,6 +4977,14 @@ function render(){if(!isOpen)return;BX.textContent='';
   const sz=el('div',null,'ecsz');sz.textContent='Sizing from the current market...';card.append(sz);
   freshLv(S.dir).then(L=>{if(!L){sz.textContent='Live price was not available for sizing yet.';return}
    sz.textContent='';sz.append(el('span','\ud83d\udccd Entry '+fp(brk('XAUUSD',L.entry),'XAUUSD')+'   \ud83d\uded1 SL '+fp(brk('XAUUSD',L.sl),'XAUUSD')+'   \ud83d\udfe2 TP '+fp(brk('XAUUSD',L.tp),'XAUUSD')))}).catch(()=>{sz.textContent=''})
+  const sentRec=calSentFor(e),bar=el('div',null,'calsend'+(sentRec?' done':''));
+  const btn=el('button',sentRec?(tag+' sent to clients \u2705'):('Send '+tag+' signal to clients'));btn.type='button';
+  btn.onclick=async()=>{if(sendBusy)return;sendBusy=true;btn.disabled=true;btn.textContent='Sending...';
+   try{const L2=await freshLv(S.dir);if(!L2)throw new Error('Live price was not available.');
+    await sendToClients(tag,S.dir,L2)}
+   catch(err){btn.textContent='Could not send \u2014 tap to retry';alert((err&&err.message)||'Could not send.')}
+   sendBusy=false;btn.disabled=false;render()};
+  bar.append(btn);card.append(bar);
  }
  if(S.dir==='NO_TRADE'&&S.why&&!(a&&a.nosearch))card.append(el('p',S.why,'ecs'));
  BX.append(card);
@@ -4815,7 +5002,30 @@ function render(){if(!isOpen)return;BX.textContent='';
  if(err)BX.append(el('p',err,'ecerr'));
  BX.append(el('small','AI forecasts are estimates, not certainties. Not financial advice.','ecs'));
  const rr=el('button','Predict','ecrr');rr.type='button';rr.disabled=N.busy();rr.onclick=()=>N.ensureNext(true).then(render);BX.append(rr)}
-function openM(){isOpen=true;M.hidden=false;document.body.style.overflow='hidden';render();N.ensureNext(false).then(render).catch(()=>{})}
+function renderClient(e){
+ if(!e){BX.append(el('div',"TODAY'S EVENT",'ecl'),el('p','No NFP, CPI, PPI, PMI or FOMC release today.','ect'),el('p','The list above shows what\u2019s coming up this week.','ecs'));return}
+ const t=Date.parse(e.date),tag=tagOf(e.title),sentRec=calSentFor(e),passed=Date.now()>=t;
+ const card=el('div',null,'nsc mentor');
+ card.append(el('div','ECONOMIC CALENDAR','ecl'));
+ card.append(el('div','MENTOR \u00b7 '+SELLER,'mtpill'));
+ card.append(el('div','NEXT EVENT','ecl'),el('div',tag,'nt'),el('div',dlong(t)+' \u00b7 '+sastT(t)+' SAST','nd'));
+ const box=el('div',null,'sigdir');
+ box.append(el('div','SIGNAL DIRECTION','ecl'),el('div','From '+SELLER,'ecs'));
+ if(sentRec){
+  box.append(el('div',sentRec.dir+' \u00b7 XAUUSD / GOLD','mtdir '+sentRec.dir.toLowerCase()));
+  box.append(el('div','\ud83d\udccd Entry '+fp(brk('XAUUSD',sentRec.entry),'XAUUSD')+'   \ud83d\uded1 SL '+fp(brk('XAUUSD',sentRec.sl),'XAUUSD')+'   \ud83d\udfe2 TP '+fp(brk('XAUUSD',sentRec.tp),'XAUUSD'),'nr'));
+  const xr=el('div',null,'ecr');xr.append(el('p','','ecs'),execBtn(sentRec.dir,'XAUUSD',sentRec.entry,sentRec.sl,sentRec.tp,'',closeM));box.append(xr);
+ }else{
+  box.append(el('p','No signal direction yet \u2014 '+SELLER+' will add it from their portal.','ecs'));
+ }
+ card.append(box);BX.append(card);
+ if(passed&&sentRec){
+  const slot=el('div');BX.append(slot);
+  choppedCheck(sentRec).then(ok=>{if(ok)slot.replaceWith(choppedCard(sentRec,t))});
+ }
+ BX.append(el('small','AI forecasts are estimates, not certainties. Not financial advice.','ecs'));
+}
+function openM(){isOpen=true;M.hidden=false;document.body.style.overflow='hidden';render();if(amOwner())N.ensureNext(false).then(render).catch(()=>{})}
 function closeM(){isOpen=false;M.hidden=true;document.body.style.overflow=''}
 B.onclick=openM;$('ecx').onclick=closeM;M.onclick=e=>{if(e.target===M)closeM()};document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isOpen)closeM()});
 setInterval(()=>{if(!isOpen||document.hidden)return;render()},30000);
